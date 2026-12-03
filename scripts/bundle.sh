@@ -3,10 +3,13 @@
 # Info.plist, then signed with a local self-signed certificate (no developer
 # account needed).
 #
-#   scripts/bundle.sh            # -> build/Matu.app
+#   scripts/bundle.sh                    # -> build/Matu.app, local certificate
+#   MATU_SIGN=adhoc scripts/bundle.sh    # ad-hoc signature (release builds)
 #
-# Needs the certificate from scripts/make-signing-cert.sh (run once per Mac),
-# so macOS keeps the app's permissions across rebuilds (see "sign" below).
+# By default it needs the certificate from scripts/make-signing-cert.sh (run
+# once per Mac), so macOS keeps the app's permissions across rebuilds (see
+# "sign" below). The release workflow, which has no such certificate, asks
+# for an ad-hoc signature explicitly.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -15,6 +18,14 @@ APP=build/Matu.app
 # Stable identifier: macOS keys permissions to it.
 BUNDLE_ID=app.matu.Matu
 VERSION=0.1.0
+SIGN="${MATU_SIGN:-local}"
+case "$SIGN" in
+local | adhoc) ;;
+*)
+  echo "error: MATU_SIGN must be \"local\" or \"adhoc\", not \"$SIGN\"" >&2
+  exit 1
+  ;;
+esac
 
 echo "==> release build"
 swift build -c release --product Matu
@@ -81,6 +92,14 @@ echo "==> sign"
 # across rebuilds and not claimable by another app. No ad-hoc fallback: a
 # missing certificate stops the build rather than silently resetting
 # permissions.
+# MATU_SIGN=adhoc is the one exception, asked for by name: the release
+# workflow's builds are ad-hoc signed until there is a Developer ID.
+if [ "$SIGN" = adhoc ]; then
+  codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+  codesign --verify --strict "$APP"
+  echo "==> built $APP (ad-hoc signed)"
+  exit 0
+fi
 IDENTITY="Matu Local Code Signing"
 security find-identity -v -p codesigning | grep -q "\"$IDENTITY\"" || {
   echo "error: no valid \"$IDENTITY\" certificate; run scripts/make-signing-cert.sh once" >&2

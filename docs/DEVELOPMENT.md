@@ -208,3 +208,24 @@ tool.
   still shows the old grant. The build stops if the certificate is missing.
 - Before tagging: live adapter tests pass, the app is checked by hand on a
   clean user account, and `CHANGELOG.md` is updated.
+
+To release version 0.2.0:
+
+1. Set `VERSION` in `scripts/bundle.sh` and `MCPServer.serverVersion` to
+   `0.2.0`.
+2. In `CHANGELOG.md`, rename "Unreleased" to `## [0.2.0] - <date>` and start
+   a new empty "Unreleased" above it.
+3. Run `scripts/release-notes.sh 0.2.0`. It fails, saying what is wrong, if
+   the versions disagree or the section is missing or empty.
+4. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The Release workflow then runs CI, builds the app with
+`MATU_SIGN=adhoc scripts/bundle.sh`, and publishes `Matu-0.2.0.zip` with its
+SHA-256 checksum as a GitHub release, using the changelog section as the
+notes. A tag with a suffix, such as `v0.2.0-beta.1`, becomes a prerelease.
+
+Release builds are ad-hoc signed and not notarized, because the project has
+no Apple Developer ID yet. macOS therefore blocks the first open until the
+user chooses Open Anyway in System Settings → Privacy & Security, and it
+asks for the microphone and screen-audio permissions again after each
+update.

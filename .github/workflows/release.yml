@@ -1,0 +1,58 @@
+# Pushing a version tag (v0.1.0, v0.2.0-beta.1, ...) runs CI, builds
+# Matu.app, and publishes it as a GitHub release.
+#
+# Builds are ad-hoc signed and not notarized: macOS blocks the first open
+# until the user chooses Open Anyway (System Settings > Privacy & Security).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and publish
+    needs: ci
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release and upload the build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the version and get the release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+
+      - name: Build Matu.app
+        run: MATU_SIGN=adhoc scripts/bundle.sh
+
+      - name: Package
+        run: |
+          zip="Matu-$VERSION.zip"
+          # ditto keeps the bundle's signature, extended attributes and
+          # symlinks, which plain zip can break.
+          ditto -c -k --sequesterRsrc --keepParent build/Matu.app "$zip"
+          shasum -a 256 "$zip" > "$zip.sha256"
+          cat "$zip.sha256"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A version with a suffix (0.2.0-beta.1) is marked as a prerelease.
+          flags=(--verify-tag)
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" \
+            "Matu-$VERSION.zip" "Matu-$VERSION.zip.sha256" \
+            --title "Matu $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "${flags[@]}"

@@ -76,7 +76,9 @@ uvx pre-commit install   # once per clone: the checks below run before each comm
 scripts/check.sh         # build, tests, markdown formatting (use this, not bare `swift test`)
 ```
 
-CI runs the same checks on every push and pull request.
+CI runs the same checks on every push and pull request. Releases are built
+by GitHub Actions from a version tag; see "Releases" in the
+[development process](docs/DEVELOPMENT.md).
 
 ## Documentation
 
