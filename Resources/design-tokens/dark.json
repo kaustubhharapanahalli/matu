@@ -1,0 +1,150 @@
+{
+  "app": {
+    "color": {
+      "panel": {
+        "$value": "{color.surface.page}"
+      },
+      "secondary": {
+        "$value": "{color.action.secondary.fill}"
+      },
+      "secondary-hover": {
+        "$value": "{color.action.secondary.fill-hover}"
+      }
+    }
+  },
+  "color": {
+    "action": {
+      "primary": {
+        "fill": {
+          "$value": "{color.teal.300}"
+        },
+        "fill-hover": {
+          "$value": "{color.teal.200}"
+        },
+        "ink": {
+          "$value": "{color.surface.canvas}"
+        }
+      },
+      "secondary": {
+        "fill": {
+          "$value": "{color.sepia-ramp.800}"
+        },
+        "fill-hover": {
+          "$value": "{color.sepia-ramp.700}"
+        },
+        "ink": {
+          "$value": "{color.sepia-dark.ink}"
+        }
+      }
+    },
+    "highlight": {
+      "$value": "{color.yamabuki.800}"
+    },
+    "role": {
+      "context": {
+        "mark": {
+          "$value": "{color.sepia-dark.mid}"
+        }
+      },
+      "focus": {
+        "fill": {
+          "$value": "{color.teal.800}"
+        },
+        "ink": {
+          "$value": "{color.teal.200}"
+        },
+        "mark": {
+          "$value": "{color.teal.500}"
+        },
+        "wash": {
+          "$value": "{color.teal.900}"
+        }
+      }
+    },
+    "rule": {
+      "grid": {
+        "$value": "{color.sepia-dark.grid}"
+      },
+      "line": {
+        "$value": "{color.sepia-dark.line}"
+      }
+    },
+    "status": {
+      "bad": {
+        "fill": {
+          "$value": "{color.terracotta.800}"
+        },
+        "ink": {
+          "$value": "{color.terracotta.200}"
+        },
+        "mark": {
+          "$value": "{color.terracotta.500}"
+        }
+      },
+      "good": {
+        "fill": {
+          "$value": "{color.sage.800}"
+        },
+        "ink": {
+          "$value": "{color.sage.200}"
+        },
+        "mark": {
+          "$value": "{color.sage.500}"
+        }
+      },
+      "needs-you": {
+        "fill": {
+          "$value": "{color.yamabuki.800}"
+        },
+        "ink": {
+          "$value": "{color.yamabuki.200}"
+        },
+        "mark": {
+          "$value": "{color.yamabuki.500}"
+        }
+      },
+      "pending": {
+        "fill": {
+          "$value": "{color.ochre.800}"
+        },
+        "ink": {
+          "$value": "{color.ochre.200}"
+        },
+        "mark": {
+          "$value": "{color.ochre.500}"
+        }
+      }
+    },
+    "surface": {
+      "band": {
+        "$value": "{color.sepia-dark.raised}"
+      },
+      "canvas": {
+        "$value": "{color.sepia-dark.canvas}"
+      },
+      "page": {
+        "$value": "{color.sepia-dark.paper}"
+      },
+      "raised": {
+        "$value": "{color.sepia-dark.raised}"
+      }
+    },
+    "text": {
+      "disabled": {
+        "$value": "{color.sepia-dark.mid}"
+      },
+      "link": {
+        "$value": "{color.teal.300}"
+      },
+      "primary": {
+        "$value": "{color.sepia-dark.ink}"
+      },
+      "secondary": {
+        "$value": "{color.sepia-dark.ink2}"
+      },
+      "tertiary": {
+        "$value": "{color.sepia-dark.ink3}"
+      }
+    }
+  }
+}
