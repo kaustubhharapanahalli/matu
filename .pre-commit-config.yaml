@@ -1,0 +1,59 @@
+# Checks that run before every commit, on exactly what is being committed
+# (pre-commit sets unstaged changes aside first). CI runs the same hooks.
+#
+# Set up once per clone:  uvx pre-commit install
+# Run on every file:      uvx pre-commit run --all-files
+default_install_hook_types: [pre-commit, commit-msg]
+# Test fixtures are compared byte for byte, and third-party licence texts are
+# kept exactly as their authors published them.
+exclude: ^Tests/.*/Fixtures/|^Resources/Licenses/|^Resources/Fonts/.*\.txt$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-shebang-scripts-are-executable
+      - id: check-yaml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: v1.7.12.25
+    hooks:
+      - id: actionlint
+
+  - repo: local
+    hooks:
+      - id: prettier
+        name: markdown formatting (prettier)
+        entry: prettier --write
+        language: system
+        types: [markdown]
+        exclude: ^journal\.md$
+
+      # Build and all tests. Runs only when something that is compiled or
+      # bundled is staged, so a docs-only commit stays fast.
+      - id: swift-check
+        name: swift build and tests (scripts/check.sh)
+        entry: scripts/check.sh
+        language: system
+        pass_filenames: false
+        files: \.swift$|^Package\.resolved$|^Resources/
+
+      - id: commit-message
+        name: commit message names no AI tool
+        entry: scripts/check-commit-msg.sh
+        language: script
+        stages: [commit-msg]

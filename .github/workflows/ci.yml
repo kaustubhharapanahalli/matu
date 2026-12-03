@@ -1,5 +1,5 @@
-# Every push to main and every pull request: the full build and test suite
-# on macOS.
+# Every push to main and every pull request: the pre-commit hooks on all
+# files, then the full build and test suite on macOS.
 name: CI
 
 on:
@@ -21,6 +21,24 @@ env:
   PRETTIER_VERSION: 3.9.6
 
 jobs:
+  hooks:
+    name: Pre-commit hooks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm install --global "prettier@$PRETTIER_VERSION"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      # swift-check needs macOS; the next job runs it.
+      - name: Run the hooks on every file
+        run: SKIP=swift-check pipx run pre-commit run --all-files --show-diff-on-failure
+
   check:
     name: Build and test (macOS)
     runs-on: macos-26

@@ -72,8 +72,8 @@ at `Matu.app/Contents/MacOS/matu-mcp`.
 ## Develop and test
 
 ```bash
-git config core.hooksPath .githooks   # once per clone
-scripts/check.sh                      # build, tests, markdown formatting (use this, not bare `swift test`)
+uvx pre-commit install   # once per clone: the checks below run before each commit
+scripts/check.sh         # build, tests, markdown formatting (use this, not bare `swift test`)
 ```
 
 CI runs the same checks on every push and pull request.

@@ -134,8 +134,8 @@ wrong output. Each of these is a guard with its own test:
 
 | Tier          | Runs                           | Needs                          | Command                            |
 | ------------- | ------------------------------ | ------------------------------ | ---------------------------------- |
-| Unit          | Every commit (pre-commit hook) | Nothing                        | `scripts/check.sh`                 |
-| Functional    | Every commit                   | Fixtures in `Tests/…/Fixtures` | `scripts/check.sh`                 |
+| Unit          | Every commit and in CI         | Nothing                        | `scripts/check.sh`                 |
+| Functional    | Every commit and in CI         | Fixtures in `Tests/…/Fixtures` | `scripts/check.sh`                 |
 | Live adapters | Before integration and release | Mic, speech model, LLM server  | `MATU_LIVE=1 scripts/check.sh`     |
 | Manual app    | Before merge of app changes    | A built `.app`                 | by hand: record, import, summarise |
 
@@ -159,18 +159,29 @@ time.
 1. Pick an issue; make sure it lists the behaviours and guards.
 2. Branch: `block/<short-name>` (for example `block/transcript-merge`).
 3. Run the TDD loop. Commit after each green step.
-4. `scripts/check.sh` must pass; the pre-commit hook runs it.
+4. The pre-commit hooks must pass. They check what is being committed, not
+   the rest of the working tree, and run `scripts/check.sh` whenever Swift
+   code, the package or `Resources/` is staged. CI runs the same hooks and
+   the full build and tests on macOS for every push to `main` and every pull
+   request.
 5. Self-review the diff, then an independent review (a reviewer who has not seen
    the code being written) for anything touching storage, the pipeline or
    permissions.
 6. Merge to `main` with a message saying what changed and why. Commit messages
    name no AI tool.
 
-One-time setup after cloning:
+One-time setup after cloning (needs [uv](https://docs.astral.sh/uv/), or
+`brew install pre-commit` and drop the `uvx`):
 
 ```bash
-git config core.hooksPath .githooks
+uvx pre-commit install              # pre-commit and commit-msg hooks
+uvx pre-commit run --all-files      # optional: check everything now
 ```
+
+The hooks check shell scripts with ShellCheck, workflows with actionlint, and
+Markdown with Prettier, and fix trailing whitespace and missing final
+newlines. The commit-message hook refuses a message that names an AI coding
+tool.
 
 ## 7. Definition of done (per block)
 

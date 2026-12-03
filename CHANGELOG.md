@@ -8,6 +8,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Continuous integration: every push to `main` and every pull request runs the pre-commit hooks on all files and the full build and tests on macOS.
+- Pre-commit hooks (`.pre-commit-config.yaml`) that check exactly what is being committed: ShellCheck, actionlint, Prettier, whitespace and file checks, `scripts/check.sh` when Swift code is staged, and a commit-message check. They replace `.githooks/`.
 - Ollama is the default model server, with `gemma4:26b-a4b-32k` (Gemma 4 26B A4B with a 32,000-token context) as the default model. Ollama runs in the background, so no app has to stay open for a summary. Matu reads the context Ollama runs the model with and plans for it, and frees the model after use as with LM Studio. A saved LM Studio choice is kept.
 - Phone recordings: Matu watches an inbox folder, iCloud Drive/Matu Inbox by default. A recording saved there from an iPhone (Share → Save to Files) is imported as an in-person meeting and processed, then moved to `Imported/`, or to `Failed/` if it cannot be imported. It can be turned off or moved in Settings → Phone recordings.
 - A Theme setting (Light, Dark or Match system) in Settings → Appearance. It is Light by default, whatever macOS is set to.

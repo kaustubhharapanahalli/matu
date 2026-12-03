@@ -25,7 +25,7 @@ struct ErrorMessagesTests {
         StoreError.writeFailed(id: "a", file: .notesJSON, reason: "ro"), StoreError.notTextFile(.micAudio),
         StoreError.trashUnavailable(id: "a", reason: "none"), StoreError.rootNotDirectory("/x"),
         StoreError.rootUnreadable(path: "/x", reason: "perm"),
-        CalendarError.accessDenied, SearchError.invalidLimit(-1), 
+        CalendarError.accessDenied, SearchError.invalidLimit(-1),
         PipelineError.alreadyRunning(id: "a"), PipelineError.invalidRetentionDays(0),
         SettingsError.unreadable(path: "/s.json", reason: "perm"), SettingsError.corrupt(path: "/s.json", reason: "bad"),
         SettingsError.unsupportedSchemaVersion(found: 9, supported: 1), SettingsError.writeFailed(path: "/s.json", reason: "ro"),
