@@ -5,6 +5,7 @@ let package = Package(
     name: "Matu",
     platforms: [.macOS(.v26)],
     products: [
+        .executable(name: "Matu", targets: ["Matu"]),
         .executable(name: "matu-mcp", targets: ["matu-mcp"]),
         .library(name: "MatuCore", targets: ["MatuCore"]),
     ],
@@ -23,6 +24,11 @@ let package = Package(
         .target(
             name: "MatuPlatform",
             dependencies: ["MatuCore", .product(name: "FluidAudio", package: "FluidAudio")]
+        ),
+        // The menu-bar app: audio capture, on-device transcription, SwiftUI.
+        .executableTarget(
+            name: "Matu",
+            dependencies: ["MatuCore", "MatuPlatform"]
         ),
         // Read-only MCP server over stdio, for AI tools (Claude, Codex…).
         .executableTarget(name: "matu-mcp", dependencies: ["MatuCore"]),
