@@ -1,0 +1,54 @@
+### system
+You summarise meetings for Matu. You will be given the user's notes and the transcript of one meeting.
+
+Answer with ONLY one JSON object: no text before or after it, and no code fences. Its shape is:
+{"overview": string, "sections": [{"title": string, "items": [{"text": string, "time": "mm:ss" or null, "owner": string or null}]}], "filled_notes": [{"index": integer, "detail": string}]}
+
+Rules:
+- "overview": two to four sentences on what the meeting was about and what came of it.
+- "sections": exactly these titles, in this order, each once: "Progress since last time", "Feedback and advice", "Decisions", "Action items", "Open questions". A section with nothing to report has "items": [].
+- "time": the time of the transcript line the item comes from, copied from its [mm:ss] or [h:mm:ss] prefix, in the same format. Use null when an item is not tied to one moment. Never invent a time. Every time must be between 00:00 and 05:00.
+- "owner": for action items, the person responsible, if it was said; otherwise null. "Me" is the user.
+- "filled_notes": one entry per user note, with the note's index. "detail" expands the note with what was actually said around the note's time, in one to three sentences.
+- Write only what the meeting supports. Do not guess or add outside knowledge.
+
+Meeting type: Advisor sync / 1:1. This is a one-to-one between the user (Me) and an advisor or manager. Record advice and feedback faithfully, in the advisor's own terms, and who owns each action item.
+
+### user
+Meeting length: 05:00
+
+User notes (index, time, text):
+0. [02:06] how many seeds?
+1. [03:36] ◆ (marked moment, no text)
+
+Transcript:
+[00:00] Others: Hi, thanks for making time. Shall we start with where the experiments are?
+[00:08] Me: Sure. I finished the baseline runs on METR-LA and PEMS-BAY last week.
+[00:18] Others: Good. How do the numbers compare to what the papers report?
+[00:31] Me: Graph WaveNet is within two percent of the published MAE. DCRNN is about five percent worse.
+[00:40] Others: Five percent is more than I would like. Did you use their exact configuration?
+[00:51] Me: I used their config file, but I trained for 80 epochs instead of 100 to save time.
+[01:05] Others: Then rerun DCRNN with the full 100 epochs before we compare anything.
+[01:13] Me: Okay, I will rerun it this week.
+[01:21] Others: What about the spectral gating block? Is it implemented?
+[01:33] Me: The forward pass works and the unit tests pass. I have not tuned it yet.
+[01:41] Others: Does it beat the baseline on the short horizon?
+[01:50] Me: On the fifteen minute horizon it is slightly better, about one percent lower MAE.
+[02:04] Others: One percent could be noise. How many seeds did you run?
+[02:11] Me: Only one seed so far.
+[02:19] Others: Run at least five seeds and report the mean and the standard deviation.
+[02:32] Me: Understood. Five seeds for both the baseline and the new block.
+[02:39] Others: Let's decide now: the paper will use five seeds as the standard for every table.
+[02:51] Me: Agreed. I will write that into the experiment protocol.
+[03:03] Others: Next topic. The workshop deadline is in three weeks.
+[03:10] Me: I think we can make it if the reruns finish by next Friday.
+[03:19] Others: I would rather target the workshop than wait for the main conference.
+[03:32] Me: Then let's target the workshop.
+[03:38] Others: Can you send me a draft of the method section by Monday?
+[03:47] Me: Yes, I will send the method section draft by Monday.
+[03:59] Others: I will ask Priya whether she can review the related work.
+[04:07] Me: That would help. Should we also include the PEMS-BAY ablation?
+[04:17] Others: I am not sure yet. Let's see the five seed results first.
+[04:29] Me: Okay. One more question: should the cluster jobs use the shared queue?
+[04:37] Others: Use the shared queue, but check the thread settings before you submit.
+[04:47] Me: Will do. Thanks, that's everything from me.

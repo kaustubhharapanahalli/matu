@@ -1,0 +1,182 @@
+[
+  {
+    "start": 0.0,
+    "end": 4.9,
+    "speaker": "others",
+    "text": "Hi, thanks for making time. Shall we start with where the experiments are?"
+  },
+  {
+    "start": 8.3,
+    "end": 12.9,
+    "speaker": "me",
+    "text": "Sure. I finished the baseline runs on METR-LA and PEMS-BAY last week."
+  },
+  {
+    "start": 18.8,
+    "end": 22.7,
+    "speaker": "others",
+    "text": "Good. How do the numbers compare to what the papers report?"
+  },
+  {
+    "start": 31.1,
+    "end": 37.2,
+    "speaker": "me",
+    "text": "Graph WaveNet is within two percent of the published MAE. DCRNN is about five percent worse."
+  },
+  {
+    "start": 40.6,
+    "end": 45.8,
+    "speaker": "others",
+    "text": "Five percent is more than I would like. Did you use their exact configuration?"
+  },
+  {
+    "start": 51.7,
+    "end": 57.2,
+    "speaker": "me",
+    "text": "I used their config file, but I trained for 80 epochs instead of 100 to save time."
+  },
+  {
+    "start": 65.6,
+    "end": 70.2,
+    "speaker": "others",
+    "text": "Then rerun DCRNN with the full 100 epochs before we compare anything."
+  },
+  {
+    "start": 73.6,
+    "end": 75.7,
+    "speaker": "me",
+    "text": "Okay, I will rerun it this week."
+  },
+  {
+    "start": 81.6,
+    "end": 85.3,
+    "speaker": "others",
+    "text": "What about the spectral gating block? Is it implemented?"
+  },
+  {
+    "start": 93.7,
+    "end": 98.5,
+    "speaker": "me",
+    "text": "The forward pass works and the unit tests pass. I have not tuned it yet."
+  },
+  {
+    "start": 101.9,
+    "end": 105.0,
+    "speaker": "others",
+    "text": "Does it beat the baseline on the short horizon?"
+  },
+  {
+    "start": 110.9,
+    "end": 116.3,
+    "speaker": "me",
+    "text": "On the fifteen minute horizon it is slightly better, about one percent lower MAE."
+  },
+  {
+    "start": 124.7,
+    "end": 128.4,
+    "speaker": "others",
+    "text": "One percent could be noise. How many seeds did you run?"
+  },
+  {
+    "start": 131.8,
+    "end": 133.2,
+    "speaker": "me",
+    "text": "Only one seed so far."
+  },
+  {
+    "start": 139.1,
+    "end": 143.8,
+    "speaker": "others",
+    "text": "Run at least five seeds and report the mean and the standard deviation."
+  },
+  {
+    "start": 152.2,
+    "end": 156.4,
+    "speaker": "me",
+    "text": "Understood. Five seeds for both the baseline and the new block."
+  },
+  {
+    "start": 159.8,
+    "end": 165.1,
+    "speaker": "others",
+    "text": "Let's decide now: the paper will use five seeds as the standard for every table."
+  },
+  {
+    "start": 171.0,
+    "end": 174.7,
+    "speaker": "me",
+    "text": "Agreed. I will write that into the experiment protocol."
+  },
+  {
+    "start": 183.1,
+    "end": 186.6,
+    "speaker": "others",
+    "text": "Next topic. The workshop deadline is in three weeks."
+  },
+  {
+    "start": 190.0,
+    "end": 193.9,
+    "speaker": "me",
+    "text": "I think we can make it if the reruns finish by next Friday."
+  },
+  {
+    "start": 199.8,
+    "end": 204.4,
+    "speaker": "others",
+    "text": "I would rather target the workshop than wait for the main conference."
+  },
+  {
+    "start": 212.8,
+    "end": 214.9,
+    "speaker": "me",
+    "text": "Then let's target the workshop."
+  },
+  {
+    "start": 218.3,
+    "end": 222.0,
+    "speaker": "others",
+    "text": "Can you send me a draft of the method section by Monday?"
+  },
+  {
+    "start": 227.9,
+    "end": 231.4,
+    "speaker": "me",
+    "text": "Yes, I will send the method section draft by Monday."
+  },
+  {
+    "start": 239.8,
+    "end": 243.6,
+    "speaker": "others",
+    "text": "I will ask Priya whether she can review the related work."
+  },
+  {
+    "start": 247.0,
+    "end": 251.1,
+    "speaker": "me",
+    "text": "That would help. Should we also include the PEMS-BAY ablation?"
+  },
+  {
+    "start": 257.0,
+    "end": 260.8,
+    "speaker": "others",
+    "text": "I am not sure yet. Let's see the five seed results first."
+  },
+  {
+    "start": 269.2,
+    "end": 273.9,
+    "speaker": "me",
+    "text": "Okay. One more question: should the cluster jobs use the shared queue?"
+  },
+  {
+    "start": 277.3,
+    "end": 282.0,
+    "speaker": "others",
+    "text": "Use the shared queue, but check the thread settings before you submit."
+  },
+  {
+    "start": 287.9,
+    "end": 290.8,
+    "speaker": "me",
+    "text": "Will do. Thanks, that's everything from me."
+  }
+]

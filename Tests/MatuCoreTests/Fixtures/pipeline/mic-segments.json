@@ -1,0 +1,92 @@
+[
+  {
+    "start": 8.3,
+    "end": 12.9,
+    "speaker": "me",
+    "text": "Sure. I finished the baseline runs on METR-LA and PEMS-BAY last week."
+  },
+  {
+    "start": 31.1,
+    "end": 37.2,
+    "speaker": "me",
+    "text": "Graph WaveNet is within two percent of the published MAE. DCRNN is about five percent worse."
+  },
+  {
+    "start": 51.7,
+    "end": 57.2,
+    "speaker": "me",
+    "text": "I used their config file, but I trained for 80 epochs instead of 100 to save time."
+  },
+  {
+    "start": 73.6,
+    "end": 75.7,
+    "speaker": "me",
+    "text": "Okay, I will rerun it this week."
+  },
+  {
+    "start": 93.7,
+    "end": 98.5,
+    "speaker": "me",
+    "text": "The forward pass works and the unit tests pass. I have not tuned it yet."
+  },
+  {
+    "start": 110.9,
+    "end": 116.3,
+    "speaker": "me",
+    "text": "On the fifteen minute horizon it is slightly better, about one percent lower MAE."
+  },
+  {
+    "start": 131.8,
+    "end": 133.2,
+    "speaker": "me",
+    "text": "Only one seed so far."
+  },
+  {
+    "start": 152.2,
+    "end": 156.4,
+    "speaker": "me",
+    "text": "Understood. Five seeds for both the baseline and the new block."
+  },
+  {
+    "start": 171.0,
+    "end": 174.7,
+    "speaker": "me",
+    "text": "Agreed. I will write that into the experiment protocol."
+  },
+  {
+    "start": 190.0,
+    "end": 193.9,
+    "speaker": "me",
+    "text": "I think we can make it if the reruns finish by next Friday."
+  },
+  {
+    "start": 212.8,
+    "end": 214.9,
+    "speaker": "me",
+    "text": "Then let's target the workshop."
+  },
+  {
+    "start": 227.9,
+    "end": 231.4,
+    "speaker": "me",
+    "text": "Yes, I will send the method section draft by Monday."
+  },
+  {
+    "start": 247.0,
+    "end": 251.1,
+    "speaker": "me",
+    "text": "That would help. Should we also include the PEMS-BAY ablation?"
+  },
+  {
+    "start": 269.2,
+    "end": 273.9,
+    "speaker": "me",
+    "text": "Okay. One more question: should the cluster jobs use the shared queue?"
+  },
+  {
+    "start": 287.9,
+    "end": 290.8,
+    "speaker": "me",
+    "text": "Will do. Thanks, that's everything from me."
+  }
+]

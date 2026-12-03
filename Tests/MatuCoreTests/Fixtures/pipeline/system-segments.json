@@ -1,0 +1,92 @@
+[
+  {
+    "start": 0.0,
+    "end": 4.9,
+    "speaker": "others",
+    "text": "Hi, thanks for making time. Shall we start with where the experiments are?"
+  },
+  {
+    "start": 18.8,
+    "end": 22.7,
+    "speaker": "others",
+    "text": "Good. How do the numbers compare to what the papers report?"
+  },
+  {
+    "start": 40.6,
+    "end": 45.8,
+    "speaker": "others",
+    "text": "Five percent is more than I would like. Did you use their exact configuration?"
+  },
+  {
+    "start": 65.6,
+    "end": 70.2,
+    "speaker": "others",
+    "text": "Then rerun DCRNN with the full 100 epochs before we compare anything."
+  },
+  {
+    "start": 81.6,
+    "end": 85.3,
+    "speaker": "others",
+    "text": "What about the spectral gating block? Is it implemented?"
+  },
+  {
+    "start": 101.9,
+    "end": 105.0,
+    "speaker": "others",
+    "text": "Does it beat the baseline on the short horizon?"
+  },
+  {
+    "start": 124.7,
+    "end": 128.4,
+    "speaker": "others",
+    "text": "One percent could be noise. How many seeds did you run?"
+  },
+  {
+    "start": 139.1,
+    "end": 143.8,
+    "speaker": "others",
+    "text": "Run at least five seeds and report the mean and the standard deviation."
+  },
+  {
+    "start": 159.8,
+    "end": 165.1,
+    "speaker": "others",
+    "text": "Let's decide now: the paper will use five seeds as the standard for every table."
+  },
+  {
+    "start": 183.1,
+    "end": 186.6,
+    "speaker": "others",
+    "text": "Next topic. The workshop deadline is in three weeks."
+  },
+  {
+    "start": 199.8,
+    "end": 204.4,
+    "speaker": "others",
+    "text": "I would rather target the workshop than wait for the main conference."
+  },
+  {
+    "start": 218.3,
+    "end": 222.0,
+    "speaker": "others",
+    "text": "Can you send me a draft of the method section by Monday?"
+  },
+  {
+    "start": 239.8,
+    "end": 243.6,
+    "speaker": "others",
+    "text": "I will ask Priya whether she can review the related work."
+  },
+  {
+    "start": 257.0,
+    "end": 260.8,
+    "speaker": "others",
+    "text": "I am not sure yet. Let's see the five seed results first."
+  },
+  {
+    "start": 277.3,
+    "end": 282.0,
+    "speaker": "others",
+    "text": "Use the shared queue, but check the thread settings before you submit."
+  }
+]
