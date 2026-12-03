@@ -1,0 +1,12 @@
+[
+  {
+    "note": { "text": "ablation of gating block", "time": 27.0, "isMark": false },
+    "segmentIndices": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "timeRange": [0.5, 57.4]
+  },
+  {
+    "note": { "text": "draft due Fri 4th", "time": 63.0, "isMark": false },
+    "segmentIndices": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+    "timeRange": [3.4, 93.5]
+  }
+]

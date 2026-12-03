@@ -1,0 +1,33 @@
+{
+  "title": "Advisor sync",
+  "date": "2026-11-30T14:00:00Z",
+  "speakerNames": { "others": "Advisor" },
+  "mic": [
+    { "start": 0.5, "end": 2.9, "speaker": "me", "text": "Hi, can you hear me okay?" },
+    { "start": 8.3, "end": 15.0, "speaker": "me", "text": "Sure. I finished the related work section and rewrote the method." },
+    { "start": 15.9, "end": 24.6, "speaker": "me", "text": "the main thing I want is clean ablation of the getting block" },
+    { "start": 25.0, "end": 31.5, "speaker": "me", "text": "Okay. I can run that on the cluster this week." },
+    { "start": 42.1, "end": 44.0, "speaker": "me", "text": "Will do." },
+    { "start": 50.2, "end": 52.0, "speaker": "me", "text": "Wait, which Friday?" },
+    { "start": 61.0, "end": 70.4, "speaker": "me", "text": "Understood. Should I send the figures before then?" },
+    { "start": 81.0, "end": 88.7, "speaker": "me", "text": "Great. One more question about the baseline numbers.  " },
+    { "start": 94.0, "end": 103.3, "speaker": "me", "text": "The reproduced baseline is two points below the paper." },
+    { "start": 100.0, "end": 100.5, "speaker": "me", "text": "   " },
+    { "start": 113.5, "end": 115.0, "speaker": "me", "text": "Thanks, bye." }
+  ],
+  "system": [
+    { "start": 3.4, "end": 7.9, "speaker": "others", "text": "Yes, loud and clear. Shall we start with the draft?" },
+    { "start": 15.6, "end": 24.2, "speaker": "others", "text": "Good. The main thing I want is a clean ablation of the gating block." },
+    { "start": 32.0, "end": 41.8, "speaker": "others", "text": "Please also report the variance over three seeds, not just the mean." },
+    { "start": 44.5, "end": 55.0, "speaker": "others", "text": "And the deadline for the full draft is next Friday." },
+    { "start": 55.6, "end": 57.4, "speaker": "others", "text": "The fourth." },
+    { "start": 57.6, "end": 60.3, "speaker": "others", "text": "That gives us a week for revisions." },
+    { "start": 71.0, "end": 80.2, "speaker": "others", "text": "Yes, send them on Wednesday so I can comment." },
+    { "start": 89.2, "end": 93.5, "speaker": "others", "text": "Go ahead, we have a few minutes left." },
+    { "start": 104.0, "end": 113.0, "speaker": "others", "text": "Check their preprocessing first. Then we can talk next week." }
+  ],
+  "notes": [
+    { "text": "ablation of gating block", "time": 27.0, "isMark": false },
+    { "text": "draft due Fri 4th", "time": 63.0, "isMark": false }
+  ]
+}
