@@ -7,10 +7,13 @@ import Testing
 struct TranscriptChunkerTests {
     /// `count` segments, 10 s apart, each with `words` words of text.
     static func segments(_ count: Int, words: Int = 10) -> [TranscriptSegment] {
-        (0..<count).map { i in
-            TranscriptSegment(start: Double(i * 10), end: Double(i * 10 + 9),
-                              speaker: i.isMultiple(of: 2) ? .me : .others,
-                              text: Array(repeating: "word\(i)", count: words).joined(separator: " "))
+        // Split into typed steps: Swift 6.3 cannot type-check this as one
+        // expression in reasonable time.
+        (0..<count).map { (i: Int) -> TranscriptSegment in
+            let start = Double(i * 10)
+            let speaker: Speaker = i.isMultiple(of: 2) ? .me : .others
+            let text = [String](repeating: "word\(i)", count: words).joined(separator: " ")
+            return TranscriptSegment(start: start, end: start + 9, speaker: speaker, text: text)
         }
     }
 
