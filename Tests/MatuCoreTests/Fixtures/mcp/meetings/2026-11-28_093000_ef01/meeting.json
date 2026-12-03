@@ -1,0 +1,13 @@
+{
+  "createdAt" : "2026-11-28T09:30:00.000Z",
+  "duration" : 1805.5,
+  "errorMessage" : "The model server at http://localhost:1234/v1 did not answer.",
+  "id" : "2026-11-28_093000_ef01",
+  "mode" : "inPerson",
+  "schemaVersion" : 1,
+  "status" : "failed",
+  "tags" : [
+
+  ],
+  "title" : "Lab meeting"
+}

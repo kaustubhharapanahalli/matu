@@ -1,0 +1,20 @@
+[
+  {
+    "end" : 6.5,
+    "speaker" : "me",
+    "start" : 0,
+    "text" : "Thanks for making time. I want to go over the ablation results."
+  },
+  {
+    "end" : 14,
+    "speaker" : "others",
+    "start" : 7,
+    "text" : "Sure. Did the spectral gating block help on the larger graph?"
+  },
+  {
+    "end" : 95,
+    "speaker" : "me",
+    "start" : 83.4,
+    "text" : "It did, but the GPU budget for the full sweep is tight."
+  }
+]

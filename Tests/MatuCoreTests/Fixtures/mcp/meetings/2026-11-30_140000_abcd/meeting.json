@@ -1,0 +1,16 @@
+{
+  "attendees" : [
+    "Priya Raman"
+  ],
+  "createdAt" : "2026-11-30T14:00:00.000Z",
+  "duration" : 2880,
+  "id" : "2026-11-30_140000_abcd",
+  "mode" : "call",
+  "schemaVersion" : 1,
+  "status" : "ready",
+  "summaryModel" : "google/gemma-4-26b-a4b",
+  "tags" : [
+    "advisor"
+  ],
+  "title" : "Advisor sync"
+}

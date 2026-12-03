@@ -1,0 +1,20 @@
+{
+  "filledNotes" : [
+
+  ],
+  "model" : "google/gemma-4-26b-a4b",
+  "overview" : "Ablation results reviewed; the sweep needs more GPU budget.",
+  "sections" : [
+    {
+      "items" : [
+        {
+          "owner" : "Priya",
+          "text" : "Request extra GPU budget for the sweep",
+          "time" : 83
+        }
+      ],
+      "title" : "Action items"
+    }
+  ],
+  "templateID" : "general"
+}

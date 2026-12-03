@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"scripted-session","version":"1.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_meetings","arguments":{"limit":2}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_meeting","arguments":{"id":"2026-11-28_093000_ef01"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_meetings","arguments":{"query":"gpu budget","limit":5}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_meeting","arguments":{"id":"2020-01-01_000000_zzzz"}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_meetings","arguments":{"limit":"ten"}}}
+{"jsonrpc":"2.0","id":8,"method":"resources/list"}
+{"jsonrpc":"2.0","id":9,"method":
+{"jsonrpc":"2.0","id":10,"method":"ping"}
