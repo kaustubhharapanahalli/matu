@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow [Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+### Added
+
+- Ollama is the default model server, with `gemma4:26b-a4b-32k` (Gemma 4 26B A4B with a 32,000-token context) as the default model. Ollama runs in the background, so no app has to stay open for a summary. Matu reads the context Ollama runs the model with and plans for it, and frees the model after use as with LM Studio. A saved LM Studio choice is kept.
+- Phone recordings: Matu watches an inbox folder, iCloud Drive/Matu Inbox by default. A recording saved there from an iPhone (Share → Save to Files) is imported as an in-person meeting and processed, then moved to `Imported/`, or to `Failed/` if it cannot be imported. It can be turned off or moved in Settings → Phone recordings.
+- A Theme setting (Light, Dark or Match system) in Settings → Appearance. It is Light by default, whatever macOS is set to.
+- When a call app or browser starts using the microphone while Matu is idle, a notification asks "Record this call?" with a "Record call" button. It can be turned off in Settings ("Ask to record when a call starts").
+- "Recognise voices" (off by default): splits each recording into voices on this Mac with the pyannote, WeSpeaker and VBx models through FluidAudio, and suggests who spoke from voices tagged before. The voice models (about 22 MB, CC BY 4.0) are downloaded only when you click "Download voice models".
+- Who spoke lists each voice found in a meeting with its speaking time and longest line, and tags a whole voice as a person in one choice. Saving enrols that voice as the person's sample, so later meetings suggest them.
+- While the library, Settings, People or "How Matu works" is open, Matu is in the app switcher (⌘-Tab) and the Dock; with only the menu open it stays a menu-bar app.
+- Matu unloads the model it loaded in LM Studio once it is done with it: at once after a summary, and five minutes after the last question or follow-up email, so the memory is free for other work. A model loaded some other way is left alone.
+- Matu loads the chosen model in LM Studio with its own context size before each summary and question, through LM Studio's native interface, instead of relying on LM Studio's 4,096-token default.
+- The Matu logo: ಮಾತು (maatu, "talk" in Kannada) drawn as one connected "ma", with people talking at its line ends. It is `Resources/AppIcon.icns` in the bundle, and the menu bar shows the word with Me as an 18-point vector template image when idle. The sources are in `Resources/Logo/`.
+- Header metadata as quiet pills (`MeetingHeaderPills`), and the recorder's calendar callout with an "Allow access" or "Open System Settings" button (`CalendarCallout`).
+- A scrubber in the transcript's player bar.
+- Personas: a book of people in `personas.json`, per-meeting speaker tags in `speakers.json` (tracks and single lines, transcript untouched), names in transcript.md, the screenplay, Markdown copy and MCP, a participants list and owner resolution in the summary prompt, tag suggestions from calendar and earlier meetings, a People view, and a voice-matching port that only proposes.
+- A user guide (`docs/usage.md`) for setup and everyday use.
+- Development process.
+- Core data model (`Speaker`, `TranscriptSegment`, `CaptureMode`, `MeetingStatus`, `Meeting`).
+- Paper redesign: vendored tokens and bundled Inter and IBM Plex Mono, light and dark themes with tested contrast, a 600-point summary page with margin times, a screenplay transcript, an Ask inspector, two record buttons, a timed notepad gutter, failure notices with fixes, and icons drawn for Matu.
+
+### Changed
+
+- The menu's Library, People, Settings and Quit buttons show only their icons, with the name on hover, so the row no longer wraps.
+- The default context is now 32,000 tokens instead of 8,000, so a reasoning model has room to answer after it thinks. At 8,000 a summary could fail with "no answer text after removing reasoning".
+- Summaries and "Ask this meeting" plan with five sixths of the context, because the token estimate ran about 9% short of Gemma 4's count, and count the per-part prompt in each part's budget. When a server still reports that the request is longer than its context, they plan again once at the size it names, or half. New messages: "Model loaded with too little context" and "Model could not be loaded".
+- The speech test clips are made with `say` at test time instead of being committed, because Apple's licence does not allow the system voices' output to be redistributed; `scripts/make-fixtures.sh` is gone.
+- Calmer screens after the Paper redesign: explanatory notes removed from the views (now tooltips and accessibility hints); buttons at the guide's 8 by 16 point padding with 8 points between icon and word; all page actions as accent links that wrap; the Overview as an unlabelled lead paragraph; more space between sections; a sidebar filter that no longer squeezes "Open actions"; every playback control in one player bar, with the Find field under the title.
+- Empty template sections are left out of the summary page instead of showing a bare label.
+- Menu bar: "Library" and "Settings" lose their "…", and Quit has the power icon.
