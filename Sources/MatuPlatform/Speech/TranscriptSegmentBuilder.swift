@@ -1,0 +1,161 @@
+import Foundation
+import MatuCore
+
+/// One timed piece of a recognised result: a run of the result's
+/// `AttributedString` that carries an `audioTimeRange`. Usually a word with
+/// its leading space.
+public struct TimedToken: Equatable, Sendable {
+    /// The token text, including any leading space.
+    public var text: String
+    /// Seconds from the start of the file.
+    public var start: Double
+    /// End time, in seconds from the start of the file.
+    public var end: Double
+
+    /// - Parameters:
+    ///   - text: The token text, including any leading space.
+    ///   - start: Start time in seconds.
+    ///   - end: End time in seconds.
+    public init(_ text: String, _ start: Double, _ end: Double) {
+        self.text = text
+        self.start = start
+        self.end = end
+    }
+}
+
+/// One finalized speech result, reduced to plain values so the mapping to
+/// segments can be tested without the Speech framework.
+public struct RecognizedResult: Equatable, Sendable {
+    /// The recognised text of the whole result.
+    public var text: String
+    /// The result's time range, in seconds from the start of the file.
+    public var start: Double
+    /// End of the result's time range, in seconds from the start of the file.
+    public var end: Double
+    /// Word timings, when the recogniser supplied them. May be empty.
+    public var tokens: [TimedToken]
+
+    /// - Parameters:
+    ///   - text: The recognised text.
+    ///   - start: Start time in seconds.
+    ///   - end: End time in seconds.
+    ///   - tokens: Word timings, or empty.
+    public init(text: String, start: Double, end: Double, tokens: [TimedToken] = []) {
+        self.text = text
+        self.start = start
+        self.end = end
+        self.tokens = tokens
+    }
+}
+
+/// Limits for shaping segments. Defaults suit reading a transcript and
+/// aligning notes: a segment is at most about two spoken sentences long.
+public struct SegmentPolicy: Equatable, Sendable {
+    /// Results longer than this (seconds) are split at sentence ends, when
+    /// word timings allow. Merging never produces a segment longer than this.
+    public var maxDuration: Double
+    /// Fragments shorter than this (seconds) are merged into a neighbour.
+    public var minDuration: Double
+    /// A fragment is merged only if the silence between it and the neighbour
+    /// is at most this many seconds.
+    public var maxMergeGap: Double
+
+    /// - Parameters:
+    ///   - maxDuration: Split threshold and merge cap, seconds.
+    ///   - minDuration: Merge threshold, seconds.
+    ///   - maxMergeGap: Largest gap bridged by a merge, seconds.
+    public init(maxDuration: Double = 15, minDuration: Double = 1, maxMergeGap: Double = 1) {
+        self.maxDuration = maxDuration
+        self.minDuration = minDuration
+        self.maxMergeGap = maxMergeGap
+    }
+}
+
+/// Turns finalized speech results into transcript segments. Pure.
+public enum TranscriptSegmentBuilder {
+    private struct Piece {
+        var text: String
+        var start: Double
+        var end: Double
+        var duration: Double { end - start }
+    }
+
+    /// Maps results to segments.
+    ///
+    /// Steps: sort by time; drop blank results; split results longer than
+    /// `policy.maxDuration` at sentence ends (`.`, `?`, `!`, `…`) using word
+    /// timings (a result without timings is never cut); merge fragments
+    /// shorter than `policy.minDuration` into the previous segment (or the
+    /// next one, for a short first fragment) when the gap is small and the
+    /// merge stays within `maxDuration`; collapse whitespace; clamp times so
+    /// `0 ≤ start ≤ end`. Text is never dropped by merging.
+    ///
+    /// - Parameters:
+    ///   - results: Finalized results, in any order.
+    ///   - speaker: The label for every segment (the track's speaker).
+    ///   - policy: Split and merge limits.
+    /// - Returns: Segments in time order.
+    public static func segments(from results: [RecognizedResult], speaker: Speaker,
+                                policy: SegmentPolicy = SegmentPolicy()) -> [TranscriptSegment] {
+        let ordered = results.enumerated().sorted {
+            ($0.element.start, $0.element.end, $0.offset) < ($1.element.start, $1.element.end, $1.offset)
+        }.map(\.element)
+
+        var pieces: [Piece] = []
+        for result in ordered {
+            let text = normalize(result.text)
+            guard !text.isEmpty else { continue }
+            if result.end - result.start > policy.maxDuration, !result.tokens.isEmpty {
+                pieces += split(result.tokens)
+            } else {
+                pieces.append(Piece(text: text, start: result.start, end: result.end))
+            }
+        }
+
+        var merged: [Piece] = []
+        for piece in pieces {
+            if var last = merged.last,
+               piece.duration < policy.minDuration || last.duration < policy.minDuration,
+               piece.start - last.end <= policy.maxMergeGap,
+               max(piece.end, last.end) - last.start <= policy.maxDuration {
+                last.text += " " + piece.text
+                last.end = max(last.end, piece.end)
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(piece)
+            }
+        }
+
+        return merged.map { p in
+            let start = max(0, p.start)
+            return TranscriptSegment(start: start, end: max(start, p.end), speaker: speaker, text: p.text)
+        }
+    }
+
+    private static func split(_ tokens: [TimedToken]) -> [Piece] {
+        var out: [Piece] = []
+        var current: [TimedToken] = []
+        func flush() {
+            defer { current = [] }
+            guard let first = current.first, let last = current.last else { return }
+            let text = normalize(current.map(\.text).joined())
+            guard !text.isEmpty else { return }
+            out.append(Piece(text: text, start: first.start, end: last.end))
+        }
+        for token in tokens {
+            current.append(token)
+            if endsSentence(token.text) { flush() }
+        }
+        flush()
+        return out
+    }
+
+    private static func endsSentence(_ text: String) -> Bool {
+        guard let last = text.trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
+        return ".?!…".contains(last)
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+}

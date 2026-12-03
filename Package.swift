@@ -8,16 +8,33 @@ let package = Package(
         .executable(name: "matu-mcp", targets: ["matu-mcp"]),
         .library(name: "MatuCore", targets: ["MatuCore"]),
     ],
+    dependencies: [
+        // On-device speaker diarization and voice embeddings on Core ML.
+        // Apache 2.0. Used only by MatuPlatform; MatuCore stays free of it.
+        // Only the Diarizer trait: no text-to-speech and no NeMo text engine.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.5", traits: ["Diarizer"]),
+    ],
     targets: [
         // Pure logic: models, transcript merging, chunking, prompts, LLM client, storage.
         // No AppKit / AVFoundation, so everything here is unit-testable.
         .target(name: "MatuCore"),
+        // Adapters to Apple frameworks: audio capture, speech, calendar.
+        // Implements the ports declared in MatuCore/Contracts.swift.
+        .target(
+            name: "MatuPlatform",
+            dependencies: ["MatuCore", .product(name: "FluidAudio", package: "FluidAudio")]
+        ),
         // Read-only MCP server over stdio, for AI tools (Claude, Codex…).
         .executableTarget(name: "matu-mcp", dependencies: ["MatuCore"]),
         .testTarget(
             name: "MatuCoreTests", dependencies: ["MatuCore"],
             // Fixtures are read by #filePath, not bundled as resources.
             exclude: ["Fixtures"]
+        ),
+        .testTarget(
+            name: "MatuPlatformTests", dependencies: ["MatuPlatform", "MatuCore"]
+            // No committed fixtures: the speech clips are made with `say` at
+            // test time (Speech/FixtureSentences.swift).
         ),
     ],
     swiftLanguageModes: [.v5]
