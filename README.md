@@ -76,6 +76,8 @@ git config core.hooksPath .githooks   # once per clone
 scripts/check.sh                      # build, tests, markdown formatting (use this, not bare `swift test`)
 ```
 
+CI runs the same checks on every push and pull request.
+
 ## Documentation
 
 - [User guide](docs/usage.md) — setup and everyday use

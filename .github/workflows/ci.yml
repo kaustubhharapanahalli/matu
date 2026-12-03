@@ -1,0 +1,46 @@
+# Every push to main and every pull request: the full build and test suite
+# on macOS.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same Prettier as the hooks expect locally, so CI and a contributor's
+  # machine format Markdown identically.
+  PRETTIER_VERSION: 3.9.6
+
+jobs:
+  check:
+    name: Build and test (macOS)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm install --global "prettier@$PRETTIER_VERSION"
+      - name: Toolchain
+        run: |
+          xcode-select -p
+          swift --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+      # Live tests (model servers, microphone, speech model, voice models)
+      # skip themselves unless MATU_LIVE=1, which CI never sets.
+      - name: Build, tests and Markdown formatting
+        run: scripts/check.sh

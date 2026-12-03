@@ -4,9 +4,9 @@ title: Matu — development process
 description: How Matu is built — the workflow and its gates, test-first per functional block, the test tiers, and the definition of done.
 resource: docs/DEVELOPMENT.md
 tags: [matu, process, tdd, testing, macos]
-timestamp: 2026-12-03T21:00:00Z
+timestamp: 2026-12-03T23:30:00Z
 status: accepted
-version: v3
+version: v4
 ---
 
 # Development process
