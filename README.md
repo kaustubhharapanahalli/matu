@@ -85,3 +85,23 @@ by GitHub Actions from a version tag; see "Releases" in the
 - [User guide](docs/usage.md) — setup and everyday use
 - [Development process](docs/DEVELOPMENT.md) — phases, test-driven workflow,
   definition of done
+
+## License
+
+Copyright © 2026 Kaustubh Harapanahalli.
+
+Apache License, version 2.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+You may use, change and share Matu, including commercially and in closed-source
+products, provided you keep the copyright and licence notices and say what you
+changed. The licence also grants a patent licence from each contributor.
+
+Third-party licences are in `Resources/Licenses` and `Resources/Fonts` in
+this repository, and ship inside the app under `Contents/Resources`:
+FluidAudio and the code it includes (Apache 2.0, and a BSD-style licence for
+fastcluster), Inter and IBM Plex Mono (SIL Open Font Licence 1.1), and the
+attribution for the voice models (CC BY 4.0), which are downloaded on request
+rather than shipped.
+
+Contributions need the [Contributor Licence Agreement](CLA.md); see
+[CONTRIBUTING.md](CONTRIBUTING.md). The name, logo and icon are not covered by
+the licence; see [TRADEMARKS.md](TRADEMARKS.md).
