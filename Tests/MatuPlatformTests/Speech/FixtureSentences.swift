@@ -26,13 +26,24 @@ enum Fixtures {
 
     private static let folder = temporaryFolder("speech-fixtures")
 
+    /// Longest wait for one clip. `say` takes about a second here.
+    static let sayTimeout: TimeInterval = 120
+
     private static func speak(_ text: String, voice: String, to name: String) -> URL {
         let url = folder.appendingPathComponent(name)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
         p.arguments = ["-v", voice, "--data-format=LEF32@16000", "-o", url.path, text]
         do { try p.run() } catch { fatalError("could not run say for \(name): \(error)") }
-        p.waitUntilExit()
+        // A say that never exits must stop the run with a reason, not freeze
+        // it: every test needing a clip waits here, and on a 3-core CI runner
+        // that is the whole thread pool.
+        let deadline = Date().addingTimeInterval(sayTimeout)
+        while p.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+        if p.isRunning {
+            p.terminate()
+            fatalError("say did not finish \(name) within \(Int(sayTimeout)) s; is speech synthesis available here?")
+        }
         guard p.terminationStatus == 0, FileManager.default.fileExists(atPath: url.path) else {
             fatalError("say exited \(p.terminationStatus) making \(name); is the \(voice) voice installed?")
         }

@@ -90,6 +90,11 @@ struct MCPExecutableTests {
         process.standardOutput = stdout
         process.standardError = stderr
         try process.run()
+        // A server that never exits must fail this test, not freeze the run:
+        // stopping it ends both pipes, so the reads below return.
+        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: watchdog)
+        defer { watchdog.cancel() }
         stdin.fileHandleForWriting.write(Data(input.utf8))
         try stdin.fileHandleForWriting.close()   // end of input: the server exits
         let out = stdout.fileHandleForReading.readDataToEndOfFile()
