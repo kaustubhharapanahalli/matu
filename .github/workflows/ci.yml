@@ -62,5 +62,10 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
       # Live tests (model servers, microphone, speech model, voice models)
       # skip themselves unless MATU_LIVE=1, which CI never sets.
+      # The stall report samples and stops a test run still going after
+      # 12 minutes (the build takes about 2), so a freeze fails with stack
+      # traces instead of being cancelled at 30 minutes with none.
       - name: Build, tests and Markdown formatting
-        run: scripts/check.sh
+        run: |
+          scripts/ci-stall-report.sh 720 &
+          scripts/check.sh
