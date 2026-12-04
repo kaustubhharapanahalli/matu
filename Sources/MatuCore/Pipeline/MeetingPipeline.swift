@@ -502,6 +502,15 @@ public final class MeetingPipeline: Sendable {
             case .serverUnreachable(let url):
                 return "Could not reach the model server at \(url.absoluteString). "
                     + "Start it (LM Studio, Ollama or mlx_lm.server), then choose Summarise again."
+            case .timedOut(let url, let seconds):
+                return "The model server at \(url.absoluteString) did not answer within "
+                    + "\(ErrorMessages.waitDescription(seconds)) while running \"\(model)\", so Matu stopped waiting. "
+                    + "The model may be stuck repeating itself, or too slow for this Mac. "
+                    + "Choose Summarise again, or choose a smaller model in Settings."
+            case .answerCutOff(let maxTokens):
+                let limit = maxTokens.map { "Matu's limit of \($0) tokens" } ?? "the server's token limit"
+                return "The model \"\(model)\"'s answer reached \(limit) without finishing, so it was not used. "
+                    + "The model may be repeating itself; choose Summarise again or choose another model in Settings."
             case .modelNotFound(let requested, let available):
                 let served = available.isEmpty ? "no models" : available.joined(separator: ", ")
                 return "The model server does not serve \"\(requested)\"; it serves \(served). "

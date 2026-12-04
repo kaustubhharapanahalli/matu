@@ -58,6 +58,7 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
     ///
     /// - Returns: Model IDs, possibly empty.
     /// - Throws: `ChatModelError.serverUnreachable` when nothing answers,
+    ///   `.timedOut` when no answer comes within `timeout`,
     ///   `.http` for a non-2xx status, `.badResponse` for a body without a
     ///   `data` array of `{ "id": … }` objects. Other `URLError`s (for example
     ///   a cancelled task) are rethrown unchanged.
@@ -83,9 +84,10 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
     /// - Throws: `ChatModelError.modelNotFound` when the model is not served,
     ///   or the reply came from a different model (see the type's discussion
     ///   of when this is checked);
-    ///   `.serverUnreachable`, `.http` as for `listModels()`; `.badResponse`
-    ///   when the body cannot be decoded, has no choices, has `null` content,
-    ///   or holds only reasoning and no answer.
+    ///   `.serverUnreachable`, `.timedOut`, `.http` as for `listModels()`;
+    ///   `.answerCutOff` when the server stopped the answer at the token
+    ///   limit; `.badResponse` when the body cannot be decoded, has no
+    ///   choices, has `null` content, or holds only reasoning and no answer.
     public func complete(_ request: ChatRequest) async throws -> String {
         try await ensureServed(request.model)
 
@@ -120,6 +122,11 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
         }
         guard let first = decoded.choices.first else {
             throw ChatModelError.badResponse("chat/completions: no choices")
+        }
+        // Checked before the content: a cut-off answer may be empty (all
+        // reasoning) or half-written, and either way is not the answer.
+        if first.finishReason == "length" {
+            throw ChatModelError.answerCutOff(maxTokens: request.maxTokens)
         }
         guard let content = first.message.content else {
             throw ChatModelError.badResponse("chat/completions: message content is null")
@@ -185,6 +192,13 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
         struct Choice: Decodable {
             struct Message: Decodable { let content: String? }
             let message: Message
+            /// Why generation stopped; `length` means the token limit.
+            let finishReason: String?
+
+            enum CodingKeys: String, CodingKey {
+                case message
+                case finishReason = "finish_reason"
+            }
         }
         /// The model that actually answered. Optional: not every server sends it.
         let model: String?
@@ -271,6 +285,11 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
+        } catch let error as URLError where error.code == .timedOut {
+            // Checked first: a timeout is in unreachableCodes for the model
+            // loaders, but here the server usually connected and is still
+            // generating (seen with Ollama on 2026-12-03).
+            throw ChatModelError.timedOut(baseURL, seconds: request.timeoutInterval)
         } catch let error as URLError where Self.unreachableCodes.contains(error.code) {
             throw ChatModelError.serverUnreachable(baseURL)
         }

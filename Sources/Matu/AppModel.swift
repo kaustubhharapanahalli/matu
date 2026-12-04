@@ -108,11 +108,13 @@ final class AppModel {
                                contextPreparer: modelContextPreparer())
     }
 
-    /// How long the model stays loaded after the last question or follow-up
-    /// email, so a follow-up question does not wait for a reload (about 26
-    /// seconds for Gemma 4 26B in LM Studio on 2026-12-02). Summaries unload
-    /// at once.
-    static let idleBeforeUnload: Duration = .seconds(300)
+    /// How long the model stays loaded after a question or follow-up email.
+    /// Zero: it is unloaded as soon as the answer is in, like a summary. A
+    /// 26B model left loaded slowed every other app on the Mac, which
+    /// matters more than a follow-up question waiting for a reload (about
+    /// 15 seconds for Gemma 4 26B in Ollama, 26 in LM Studio; decided
+    /// 2026-12-03, was five minutes).
+    static let idleBeforeUnload: Duration = .zero
 
     /// Makes sure the model is loaded with enough context before a summary or
     /// a question, and frees it after. LM Studio is told the context from

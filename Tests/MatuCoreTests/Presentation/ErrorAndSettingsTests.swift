@@ -14,6 +14,8 @@ struct ErrorMessagesTests {
         ChatModelError.serverUnreachable(URL(string: "http://localhost:1234/v1")!),
         ChatModelError.modelNotFound(requested: "big", available: ["small"]),
         ChatModelError.http(status: 500, body: "boom"), ChatModelError.badResponse("no choices"),
+        ChatModelError.timedOut(URL(string: "http://localhost:11434/v1")!, seconds: 600),
+        ChatModelError.answerCutOff(maxTokens: 6666), ChatModelError.answerCutOff(maxTokens: nil),
         SummaryError.noSpeech, SummaryError.invalidJSON("x"), SummaryError.missingSection("Decisions"),
         SummaryError.unexpectedSection("X"), SummaryError.duplicateSection("X"), SummaryError.invalidTime("99"),
         SummaryError.timeOutOfRange("99:00", duration: 60), SummaryError.noteIndexOutOfRange(3, noteCount: 1),
@@ -69,6 +71,22 @@ struct ErrorMessagesTests {
         let long = ErrorMessages.message(for: ChatModelError.http(status: 500, body: String(repeating: "x", count: 500)))
         #expect(long.detail.count == 201)
         #expect(ErrorMessages.message(for: ChatModelError.http(status: 502, body: " ")).detail == "The server gave no details.")
+    }
+
+    @Test("A timeout is not reported as offline; it names the wait and offers to summarise again")
+    func timeout() {
+        let m = ErrorMessages.message(for: ChatModelError.timedOut(URL(string: "http://localhost:11434/v1")!,
+                                                                   seconds: 600))
+        #expect(m.title != "Model server offline")
+        #expect(m.detail.contains("http://localhost:11434/v1") && m.detail.contains("10 minutes"))
+        #expect(m.action == .summarizeAgain)
+    }
+
+    @Test("A cut-off answer names the limit and says the model may be repeating itself")
+    func cutOff() {
+        let m = ErrorMessages.message(for: ChatModelError.answerCutOff(maxTokens: 6666))
+        #expect(m.detail.contains("6666") && m.detail.contains("repeating"))
+        #expect(m.action == .openSettings)
     }
 
     @Test("Guard: an unknown error is shown with its own description")

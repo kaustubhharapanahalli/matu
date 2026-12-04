@@ -157,6 +157,30 @@ struct SummarizerTests {
         }
     }
 
+    @Test("every request, map parts and the retry included, caps the answer at the reserve",
+          arguments: [1200, 8000, 32000])
+    func everyRequestCapsTheAnswer(context: Int) async throws {
+        // Without a cap, a model stuck repeating itself at temperature 0
+        // generates until the context is full (24 000 tokens, 10 minutes,
+        // seen with Ollama on 2026-12-03).
+        let long = try SummaryFixtures.transcript()
+        let chat = ScriptedSummaryChat(Array(repeating: .text("- [00:01] n"), count: 60)
+                                       + [.text("not json"), .text(Self.valid)])
+        _ = try? await run(chat, segments: long, contextTokens: context)
+        let reserve = Summarizer.responseReserve(Summarizer.usableContext(context))
+        #expect(chat.requests.count >= 2)
+        for r in chat.requests {
+            #expect(r.maxTokens == reserve)
+        }
+    }
+
+    @Test("guard: an answer cut off at the token limit propagates without a retry")
+    func cutOffIsNotRetried() async throws {
+        let chat = ScriptedSummaryChat([.error(ChatModelError.answerCutOff(maxTokens: 1666)), .text(Self.valid)])
+        await #expect(throws: ChatModelError.answerCutOff(maxTokens: 1666)) { try await run(chat) }
+        #expect(chat.requests.count == 1)
+    }
+
     @Test("the usable context leaves a sixth for the estimate running short of the real count")
     func usableContextMargin() {
         // Measured 2026-12-01 on Gemma 4: 5,825 estimated tokens were 6,314 real (+8.4%).

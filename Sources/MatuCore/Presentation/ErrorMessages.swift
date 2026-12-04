@@ -119,6 +119,15 @@ public enum ErrorMessages {
         }
     }
 
+    /// A wait in plain words: "10 minutes", "1 minute", "45 seconds".
+    static func waitDescription(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds.rounded())
+        if s >= 60, s % 60 == 0 {
+            return s == 60 ? "1 minute" : "\(s / 60) minutes"
+        }
+        return s == 1 ? "1 second" : "\(s) seconds"
+    }
+
     static func chat(_ e: ChatModelError) -> UserMessage {
         switch e {
         case .serverUnreachable(let url):
@@ -126,6 +135,17 @@ public enum ErrorMessages {
                 title: "Model server offline",
                 detail: "Nothing answered at \(url.absoluteString). Start LM Studio, Ollama or mlx_lm.server, then summarise again. The transcript is saved.",
                 action: .summarizeAgain)
+        case .timedOut(let url, let seconds):
+            return UserMessage(
+                title: "Model server took too long",
+                detail: "The model server at \(url.absoluteString) did not answer within \(waitDescription(seconds)), so Matu stopped waiting. The model may be stuck repeating itself, or too slow for this Mac. Summarise again, or choose a smaller model in Settings. The transcript is saved.",
+                action: .summarizeAgain)
+        case .answerCutOff(let maxTokens):
+            let limit = maxTokens.map { "Matu's limit of \($0) tokens" } ?? "the server's token limit"
+            return UserMessage(
+                title: "Model answer cut off",
+                detail: "The model's answer reached \(limit) without finishing, so it was not used. The model may be repeating itself; summarise again or choose another model in Settings.",
+                action: .openSettings)
         case .modelNotFound(let requested, let available):
             let list = available.isEmpty ? "The server lists no models." : "It serves: \(available.joined(separator: ", "))."
             return UserMessage(

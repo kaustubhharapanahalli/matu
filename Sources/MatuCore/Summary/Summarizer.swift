@@ -142,6 +142,7 @@ public struct Summarizer: Sendable {
         guard !speech.isEmpty else { throw SummaryError.noSpeech }
 
         let usable = Self.usableContext(contextTokens)
+        let reserve = Self.responseReserve(usable)
         let budget = Self.budget(contextTokens: contextTokens, template: template, notes: notes,
                                  duration: duration, speakers: spoken, tagged: names != nil)
         guard budget >= Self.minimumTranscriptBudget else {
@@ -164,7 +165,7 @@ public struct Summarizer: Sendable {
                 let map = PromptBuilder.mapMessages(template: template, notes: notes, chunk: Array(speech[range]),
                                                     names: names.map { Array($0[range]) },
                                                     part: i + 1, of: chunks.count, speakers: spoken)
-                let answer = try await chat.complete(request(map))
+                let answer = try await chat.complete(request(map, maxTokens: reserve))
                 partials.append(SummaryParser.stripThinking(answer).trimmingCharacters(in: .whitespacesAndNewlines))
             }
             messages = PromptBuilder.reduceMessages(template: template, notes: notes,
@@ -174,7 +175,8 @@ public struct Summarizer: Sendable {
                 throw SummaryError.contextTooSmall(contextTokens: contextTokens, needed: Self.realTokens(needed))
             }
         }
-        let summary = try await completeValidated(messages, template: template, notes: notes, duration: duration)
+        let summary = try await completeValidated(messages, template: template, notes: notes, duration: duration,
+                                                  maxTokens: reserve)
         guard let spoken else { return summary }
         return OwnerResolver.resolve(summary, among: spoken.participants, meName: spoken.meName)
     }
@@ -183,19 +185,22 @@ public struct Summarizer: Sendable {
     /// inverse of `usableContext`, rounded up.
     static func realTokens(_ planned: Int) -> Int { (planned * 6 + 4) / 5 }
 
-    private func request(_ messages: [ChatMessage]) -> ChatRequest {
-        ChatRequest(model: model, messages: messages, temperature: 0, seed: Self.seed)
+    /// A request whose answer may use at most `maxTokens`: the reserve the
+    /// plan kept for it. Without a cap, a model stuck repeating itself at
+    /// temperature 0 generates until the context is full.
+    private func request(_ messages: [ChatMessage], maxTokens: Int) -> ChatRequest {
+        ChatRequest(model: model, messages: messages, temperature: 0, seed: Self.seed, maxTokens: maxTokens)
     }
 
     private func completeValidated(_ messages: [ChatMessage], template: SummaryTemplate,
-                                   notes: [NoteLine], duration: Double) async throws -> Summary {
-        let first = try await chat.complete(request(messages))
+                                   notes: [NoteLine], duration: Double, maxTokens: Int) async throws -> Summary {
+        let first = try await chat.complete(request(messages, maxTokens: maxTokens))
         do {
             return try SummaryParser.parse(first, template: template, notes: notes, duration: duration, model: model)
         } catch let problem as SummaryError {
             let retry = messages + [ChatMessage(role: .assistant, content: first),
                                     PromptBuilder.correctionMessage(for: problem)]
-            let second = try await chat.complete(request(retry))
+            let second = try await chat.complete(request(retry, maxTokens: maxTokens))
             do {
                 return try SummaryParser.parse(second, template: template, notes: notes, duration: duration, model: model)
             } catch is SummaryError {

@@ -50,9 +50,11 @@ struct NotepadTextView: NSViewRepresentable {
         context.coordinator.onEdit = onEdit
         guard let tv = scroll.documentView as? NSTextView else { return }
         if tv.string != text {
-            let sel = tv.selectedRanges
+            let sel = tv.selectedRanges.map(\.rangeValue)
             tv.string = text
-            tv.selectedRanges = sel.filter { NSMaxRange($0.rangeValue) <= (text as NSString).length }
+            // Never set an empty or out-of-range selection: AppKit throws.
+            tv.selectedRanges = TextSelection.clamped(sel, toLength: (text as NSString).length)
+                .map { NSValue(range: $0) }
         }
         context.coordinator.ruler?.lines = gutter
     }

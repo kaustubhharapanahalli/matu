@@ -204,6 +204,23 @@ struct MeetingPipelineGuardTests {
         #expect(try PipelineFixtures.exists(.transcriptMarkdown, m.id, p.store))
     }
 
+    @Test("A timed-out summary is not reported as an unreachable server")
+    func timedOutMessage() {
+        let url = URL(string: "http://localhost:11434/v1")!
+        let text = MeetingPipeline.message(for: ChatModelError.timedOut(url, seconds: 600),
+                                           settings: PipelineFixtures.settings)
+        #expect(!WorkState.isOffline(text))
+        #expect(text.contains("http://localhost:11434/v1") && text.contains("10 minutes"))
+        #expect(text.contains("\"fixture-model\""))
+    }
+
+    @Test("A cut-off summary names the model and the token limit")
+    func cutOffMessage() {
+        let text = MeetingPipeline.message(for: ChatModelError.answerCutOff(maxTokens: 6666),
+                                           settings: PipelineFixtures.settings)
+        #expect(text.contains("\"fixture-model\"") && text.contains("6666") && text.contains("repeating"))
+    }
+
     @Test("Guard: model server unreachable → transcript saved; status failed with the reason; Summarise again works")
     func serverUnreachableThenSummarizeAgain() async throws {
         let root = try TempRoot()

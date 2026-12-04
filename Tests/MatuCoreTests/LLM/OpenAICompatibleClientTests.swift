@@ -106,7 +106,7 @@ struct OpenAICompatibleClientTests {
     // MARK: Guard — server unreachable
 
     @Test("Connection failures map to serverUnreachable(baseURL)",
-          arguments: [URLError.Code.cannotConnectToHost, .timedOut, .cannotFindHost,
+          arguments: [URLError.Code.cannotConnectToHost, .cannotFindHost,
                       .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed])
     func unreachableStubbed(code: URLError.Code) async throws {
         let server = StubServer { _ in .failure(code) }
@@ -115,6 +115,20 @@ struct OpenAICompatibleClientTests {
             try await c.listModels()
         }
         await #expect(throws: ChatModelError.serverUnreachable(server.baseURL)) {
+            try await c.complete(sampleRequest())
+        }
+    }
+
+    @Test("A timeout maps to timedOut(baseURL, seconds), not serverUnreachable")
+    func timeoutIsNotUnreachable() async throws {
+        // A local server that accepted the connection and then never
+        // answered (a model generating without end) is not "offline".
+        let server = StubServer { _ in .failure(.timedOut) }
+        let c = client(server, timeout: 42)
+        await #expect(throws: ChatModelError.timedOut(server.baseURL, seconds: 42)) {
+            try await c.listModels()
+        }
+        await #expect(throws: ChatModelError.timedOut(server.baseURL, seconds: 42)) {
             try await c.complete(sampleRequest())
         }
     }
@@ -282,16 +296,43 @@ struct OpenAICompatibleClientTests {
         #expect(try await client(server).complete(sampleRequest()) == "Hi.")
     }
 
-    @Test("Empty content with reasoning in reasoning_content (token limit hit) is badResponse")
+    // The token-limit case was badResponse until 2026-12-03; it is now the
+    // specific answerCutOff, which tells the user why.
+    @Test("Empty content with reasoning in reasoning_content (token limit hit) is answerCutOff")
     func reasoningContentOnly() async throws {
         let server = StubServer { req in
             req.url.path.hasSuffix("/models")
                 ? .json(status: 200, body: StubServer.modelsJSON(["google/gemma-4-e4b"]))
                 : .json(status: 200, body: Self.lmStudioSubstitutedBody)
         }
-        await #expect {
+        await #expect(throws: ChatModelError.answerCutOff(maxTokens: 256)) {
             try await client(server).complete(sampleRequest(model: "google/gemma-4-e4b"))
-        } throws: { ($0 as? ChatModelError)?.isBadResponse == true }
+        }
+    }
+
+    @Test("An answer the server stopped at the token limit is answerCutOff, never returned as complete",
+          arguments: [256, nil] as [Int?])
+    func cutOffAnswer(maxTokens: Int?) async throws {
+        let server = StubServer { req in
+            req.url.path.hasSuffix("/models")
+                ? .json(status: 200, body: StubServer.modelsJSON(["qwen3-8b"]))
+                : .json(status: 200, body: StubServer.completionJSON("the the the the", model: "qwen3-8b",
+                                                                      finishReason: "length"))
+        }
+        await #expect(throws: ChatModelError.answerCutOff(maxTokens: maxTokens)) {
+            try await client(server).complete(sampleRequest(maxTokens: maxTokens))
+        }
+    }
+
+    @Test("A finish_reason other than length, or none at all, is accepted",
+          arguments: ["stop", "eos", nil] as [String?])
+    func otherFinishReasons(reason: String?) async throws {
+        let server = StubServer { req in
+            req.url.path.hasSuffix("/models")
+                ? .json(status: 200, body: StubServer.modelsJSON(["qwen3-8b"]))
+                : .json(status: 200, body: StubServer.completionJSON("Done.", model: "qwen3-8b", finishReason: reason))
+        }
+        #expect(try await client(server).complete(sampleRequest()) == "Done.")
     }
 
     @Test("Model-missing body detection")

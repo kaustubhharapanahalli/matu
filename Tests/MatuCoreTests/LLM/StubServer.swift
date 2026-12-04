@@ -82,13 +82,16 @@ final class StubServer: @unchecked Sendable {
 
     /// A completion body. `model` is the answering model; `nil` leaves the
     /// field out, as some servers do.
-    static func completionJSON(_ content: String, model: String? = nil) -> String {
+    /// `finishReason` nil leaves the field out, as some servers do.
+    static func completionJSON(_ content: String, model: String? = nil,
+                               finishReason: String? = "stop") -> String {
         let data = try! JSONEncoder().encode(content)
         let quoted = String(decoding: data, as: UTF8.self)
         let modelField = model.map { #""model":"\#($0)","# } ?? ""
+        let finishField = finishReason.map { #","finish_reason":"\#($0)""# } ?? ""
         return #"""
         {"id":"chatcmpl-1","object":"chat.completion","created":1,\#(modelField)
-         "choices":[{"index":0,"message":{"role":"assistant","content":\#(quoted)},"finish_reason":"stop"}],
+         "choices":[{"index":0,"message":{"role":"assistant","content":\#(quoted)}\#(finishField)}],
          "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
         """#
     }

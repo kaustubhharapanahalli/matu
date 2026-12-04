@@ -56,8 +56,9 @@ With Ollama it is an upper bound: the `num_ctx` in the Ollama model decides,
 and Matu splits a long meeting to fit whatever the model really has.
 
 With LM Studio, Matu loads the model at the context in Settings itself.
-With both, Matu unloads a model it loaded once it is done: straight after
-a summary, and five minutes after the last question or follow-up email. A
+With both, Matu unloads a model it loaded as soon as it is done with it,
+after a summary, a question or a follow-up email, so the memory is free for
+other apps. A follow-up question then waits for the model to load again. A
 model you loaded yourself is left alone.
 
 **Find servers on this Mac** looks for model servers already running here.

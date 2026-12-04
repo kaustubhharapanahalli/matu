@@ -249,6 +249,15 @@ public protocol ChatModel: Sendable {
 public enum ChatModelError: Error, Equatable, Sendable {
     /// Nothing answered at the server address.
     case serverUnreachable(URL)
+    /// The server at the address took longer than `seconds` to answer. For
+    /// a local server this usually means it accepted the request and is
+    /// still generating, not that it is offline.
+    case timedOut(URL, seconds: TimeInterval)
+    /// The server stopped the answer at its token limit (`finish_reason`
+    /// `length`): `maxTokens` when the request set one, else the server's
+    /// own limit. The text is incomplete, so it is never returned. A model
+    /// stuck repeating itself ends this way.
+    case answerCutOff(maxTokens: Int?)
     /// The requested model is not served. Never substitute another model.
     case modelNotFound(requested: String, available: [String])
     /// Non-2xx response.

@@ -17,7 +17,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - "Recognise voices" (off by default): splits each recording into voices on this Mac with the pyannote, WeSpeaker and VBx models through FluidAudio, and suggests who spoke from voices tagged before. The voice models (about 22 MB, CC BY 4.0) are downloaded only when you click "Download voice models".
 - Who spoke lists each voice found in a meeting with its speaking time and longest line, and tags a whole voice as a person in one choice. Saving enrols that voice as the person's sample, so later meetings suggest them.
 - While the library, Settings, People or "How Matu works" is open, Matu is in the app switcher (⌘-Tab) and the Dock; with only the menu open it stays a menu-bar app.
-- Matu unloads the model it loaded in LM Studio once it is done with it: at once after a summary, and five minutes after the last question or follow-up email, so the memory is free for other work. A model loaded some other way is left alone.
+- Matu unloads the model it loaded in LM Studio once it is done with it: as soon as a summary, question or follow-up email is done, so the memory is free for other work. A model loaded some other way is left alone.
 - Matu loads the chosen model in LM Studio with its own context size before each summary and question, through LM Studio's native interface, instead of relying on LM Studio's 4,096-token default.
 - The Matu logo: ಮಾತು (maatu, "talk" in Kannada) drawn as one connected "ma", with people talking at its line ends. It is `Resources/AppIcon.icns` in the bundle, and the menu bar shows the word with Me as an 18-point vector template image when idle. The sources are in `Resources/Logo/`.
 - Header metadata as quiet pills (`MeetingHeaderPills`), and the recorder's calendar callout with an "Allow access" or "Open System Settings" button (`CalendarCallout`).
@@ -38,3 +38,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Calmer screens after the Paper redesign: explanatory notes removed from the views (now tooltips and accessibility hints); buttons at the guide's 8 by 16 point padding with 8 points between icon and word; all page actions as accent links that wrap; the Overview as an unlabelled lead paragraph; more space between sections; a sidebar filter that no longer squeezes "Open actions"; every playback control in one player bar, with the Find field under the title.
 - Empty template sections are left out of the summary page instead of showing a bare label.
 - Menu bar: "Library" and "Settings" lose their "…", and Quit has the power icon.
+
+### Fixed
+
+- A summary whose model kept generating no longer ends, after ten minutes, with "Could not reach the model server" while the server is running. Every summary request now caps the answer at the room the plan leaves for it, an answer cut off at that cap says so, and a server that does not answer in time is reported as too slow rather than unreachable.
+- Replacing the notepad's text (as a finished or failed summary does) could set an empty selection, which AppKit rejects with an exception. That exception came seconds before a crash after a failed summary; the selection is now always valid.
