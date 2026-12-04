@@ -75,6 +75,33 @@ struct OpenAICompatibleClientTests {
         #expect(body == #"{"messages":[{"content":"Be brief. Use a/b.","role":"system"},{"content":"Hi","role":"user"}],"model":"qwen3-8b","stream":false,"temperature":0}"#)
     }
 
+    @Test("A client made with a reasoning effort sends it as reasoning_effort on every completion")
+    func reasoningEffortSent() async throws {
+        let server = StubServer(models: ["qwen3-8b"])
+        let c = OpenAICompatibleClient(baseURL: server.baseURL, session: server.session, reasoningEffort: "none")
+        _ = try await c.complete(sampleRequest())
+        _ = try await c.complete(sampleRequest(seed: nil, maxTokens: nil))
+        let bodies = completionPosts(server).map { String(decoding: $0.body ?? Data(), as: UTF8.self) }
+        #expect(bodies == [
+            #"{"max_tokens":256,"messages":[{"content":"Be brief. Use a/b.","role":"system"},{"content":"Hi","role":"user"}],"model":"qwen3-8b","reasoning_effort":"none","seed":42,"stream":false,"temperature":0}"#,
+            #"{"messages":[{"content":"Be brief. Use a/b.","role":"system"},{"content":"Hi","role":"user"}],"model":"qwen3-8b","reasoning_effort":"none","stream":false,"temperature":0}"#,
+        ])
+    }
+
+    @Test("guard: without a reasoning effort the field is left out, so other servers see no unknown option")
+    func reasoningEffortOmitted() throws {
+        let body = String(decoding: try OpenAICompatibleClient.encodeBody(sampleRequest()), as: UTF8.self)
+        #expect(!body.contains("reasoning_effort"))
+    }
+
+    @Test("Only Ollama turns reasoning off; the other presets send nothing")
+    func presetReasoning() {
+        #expect(ModelServerPreset.ollama.reasoningEffort == "none")
+        for preset in ModelServerPreset.allCases where preset != .ollama {
+            #expect(preset.reasoningEffort == nil, "\(preset)")
+        }
+    }
+
     @Test("The same request encodes to byte-identical bodies")
     func determinism() async throws {
         let server = StubServer(models: ["qwen3-8b"])

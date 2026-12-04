@@ -86,7 +86,9 @@ final class AppModel {
 
     var store: MeetingStore { MeetingStore(root: settings.meetingsFolderURL) }
     var catalog: TemplateCatalog { TemplateCatalog(custom: localState.customTemplates) }
-    var chatClient: OpenAICompatibleClient? { settings.baseURL.map { OpenAICompatibleClient(baseURL: $0) } }
+    var chatClient: OpenAICompatibleClient? {
+        settings.baseURL.map { OpenAICompatibleClient(baseURL: $0, reasoningEffort: settings.serverPreset.reasoningEffort) }
+    }
     var modelAvailability: ModelAvailability { ModelAvailability.of(saved: settings.model, probe: probe) }
     var settingsLoadWarning: String? { SettingsValidation.loadWarning(settingsLoadError) }
     var settingsIssues: [FieldIssue] { SettingsValidation.issues(settings) }

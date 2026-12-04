@@ -413,4 +413,16 @@ public enum ModelServerPreset: String, Codable, Sendable, CaseIterable {
         case .custom: return nil
         }
     }
+
+    /// The `reasoning_effort` Matu sends this server, or `nil` for none.
+    ///
+    /// Ollama gets `"none"`, which turns a reasoning model's thinking off.
+    /// Gemma 4 26B, the default model, otherwise thought for over 6,000
+    /// tokens on a 23-minute meeting, re-checking its draft without ever
+    /// answering. With thinking off the same prompt gave a complete summary
+    /// in 459 tokens and 36 s (2026-12-03). The other servers get nothing:
+    /// whether they accept the option was not checked.
+    public var reasoningEffort: String? {
+        self == .ollama ? "none" : nil
+    }
 }

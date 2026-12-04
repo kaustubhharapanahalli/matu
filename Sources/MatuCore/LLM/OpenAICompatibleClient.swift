@@ -30,6 +30,8 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
     public let baseURL: URL
     /// Seconds each request may take before it fails as unreachable.
     public let timeout: TimeInterval
+    /// Sent as `reasoning_effort` on every completion; `nil` leaves it out.
+    public let reasoningEffort: String?
 
     private let session: URLSession
     private let lock = NSLock()
@@ -44,10 +46,16 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
     ///     stub protocol class in tests.
     ///   - timeout: Per-request timeout in seconds. The default (600) allows a
     ///     slow local model to finish a long chunk.
-    public init(baseURL: URL, session: URLSession = .shared, timeout: TimeInterval = 600) {
+    ///   - reasoningEffort: Sent as `reasoning_effort` on every completion,
+    ///     e.g. `"none"` to turn a reasoning model's thinking off; `nil`
+    ///     (the default) sends nothing. See
+    ///     ``ModelServerPreset/reasoningEffort``.
+    public init(baseURL: URL, session: URLSession = .shared, timeout: TimeInterval = 600,
+                reasoningEffort: String? = nil) {
         self.baseURL = baseURL
         self.session = session
         self.timeout = timeout
+        self.reasoningEffort = reasoningEffort
     }
 
     // MARK: - ChatModel
@@ -94,7 +102,7 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
         var urlRequest = URLRequest(url: endpoint("chat/completions"), timeoutInterval: timeout)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        urlRequest.httpBody = try Self.encodeBody(request)
+        urlRequest.httpBody = try Self.encodeBody(request, reasoningEffort: reasoningEffort)
 
         let data: Data
         do {
@@ -143,10 +151,10 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
     /// Encodes `request` as the JSON body for `/chat/completions`, with sorted
     /// keys and unescaped slashes, so the same request always gives the same
     /// bytes.
-    static func encodeBody(_ request: ChatRequest) throws -> Data {
+    static func encodeBody(_ request: ChatRequest, reasoningEffort: String? = nil) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(Body(request))
+        return try encoder.encode(Body(request, reasoningEffort: reasoningEffort))
     }
 
     private struct Body: Encodable {
@@ -155,9 +163,11 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
         let temperature: Double
         let seed: Int?
         let maxTokens: Int?
+        let reasoningEffort: String?
         let stream = false
 
-        init(_ r: ChatRequest) {
+        init(_ r: ChatRequest, reasoningEffort: String?) {
+            self.reasoningEffort = reasoningEffort
             model = r.model
             messages = r.messages
             temperature = r.temperature
@@ -168,6 +178,7 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
         enum CodingKeys: String, CodingKey {
             case model, messages, temperature, seed, stream
             case maxTokens = "max_tokens"
+            case reasoningEffort = "reasoning_effort"
         }
 
         func encode(to encoder: Encoder) throws {
@@ -177,6 +188,7 @@ public final class OpenAICompatibleClient: ChatModel, @unchecked Sendable {
             try c.encode(temperature, forKey: .temperature)
             try c.encodeIfPresent(seed, forKey: .seed)
             try c.encodeIfPresent(maxTokens, forKey: .maxTokens)
+            try c.encodeIfPresent(reasoningEffort, forKey: .reasoningEffort)
             try c.encode(stream, forKey: .stream)
         }
     }
