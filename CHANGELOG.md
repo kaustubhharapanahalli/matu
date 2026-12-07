@@ -42,5 +42,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - A summary whose model kept generating no longer ends, after ten minutes, with "Could not reach the model server" while the server is running. Every summary request now caps the answer at the room the plan leaves for it, an answer cut off at that cap says so, and a server that does not answer in time is reported as too slow rather than unreachable.
+- Importing an audio file no longer blocks Swift's shared thread pool while it decodes. With several imports at once, every thread waited on the others and nothing finished; this froze the test run on the 3-core CI runner.
 - With Ollama, Matu now turns the model's reasoning off (`reasoning_effort: "none"`). Gemma 4 26B otherwise reasoned past the answer limit on a 23-minute meeting without answering; with reasoning off it summarised the same meeting in 36 seconds.
 - Replacing the notepad's text (as a finished or failed summary does) could set an empty selection, which AppKit rejects with an exception. That exception came seconds before a crash after a failed summary; the selection is now always valid.

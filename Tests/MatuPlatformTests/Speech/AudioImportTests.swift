@@ -54,6 +54,28 @@ struct AudioImportTests {
         #expect(abs(Double(result.length) - 44_100) < 4_410)
     }
 
+    /// Regression (CI, 2026-12-04): decoding blocked the Swift concurrency
+    /// thread pool. With as many imports at once as the pool has threads,
+    /// each waited inside `copyNextSampleBuffer` for work that needed a free
+    /// pool thread, and the whole test run froze on the 3-core runner.
+    @Test("guard: more imports at once than CPU cores all finish (decoding never blocks the shared thread pool)",
+          .timeLimit(.minutes(1)))
+    func concurrentImportsFinish() async throws {
+        let count = ProcessInfo.processInfo.activeProcessorCount * 2
+        let folder = Fixtures.temporaryFolder("import-many")
+        let input = folder.appendingPathComponent("input.wav")
+        try writeTone(to: input, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44_100,
+                                            AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16,
+                                            AVLinearPCMIsFloatKey: false])
+        let outputs = try await withThrowingTaskGroup(of: URL.self) { group in
+            for i in 0..<count {
+                group.addTask { try await AudioImport.prepare(input, into: folder.appendingPathComponent("m\(i)")) }
+            }
+            return try await group.reduce(into: [URL]()) { $0.append($1) }
+        }
+        #expect(outputs.count == count)
+    }
+
     @Test("Same input gives a byte-identical mic.caf (determinism)")
     func deterministic() async throws {
         let a = try await AudioImport.prepare(Fixtures.others, into: Fixtures.temporaryFolder("det-a"))

@@ -54,6 +54,30 @@ public enum AudioImport {
         else { throw fail("unsupported channel count \(source.mChannelsPerFrame)") }
 
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // The read loop blocks: `copyNextSampleBuffer` waits for decoding
+        // done elsewhere, which can itself need a Swift concurrency thread.
+        // Run on the shared pool, enough imports at once used every pool
+        // thread and nothing could finish (the 3-core CI runner froze,
+        // 2026-12-04). Its own queue keeps the pool free.
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+            decodeQueue.async {
+                done.resume(with: Result {
+                    try decode(asset: asset, track: track, source: source, format: format, to: out, fail: fail)
+                })
+            }
+        }
+        return out
+    }
+
+    /// Serial queues would make imports wait on each other; a concurrent
+    /// queue runs each on its own thread, outside the Swift concurrency pool.
+    private static let decodeQueue = DispatchQueue(label: "matu.audio-import", attributes: .concurrent)
+
+    /// The blocking part of `prepare`: reads every sample of `track` and
+    /// writes it to `out`. Deletes a partial `out` on failure.
+    private static func decode(asset: AVURLAsset, track: AVAssetTrack, source: AudioStreamBasicDescription,
+                               format: AVAudioFormat, to out: URL,
+                               fail: (String) -> TranscriptionError) throws {
         do {
             let reader = try AVAssetReader(asset: asset)
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -86,6 +110,5 @@ public enum AudioImport {
             if let e = error as? TranscriptionError { throw e }
             throw fail(String(describing: error))
         }
-        return out
     }
 }
