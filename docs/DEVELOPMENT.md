@@ -206,13 +206,14 @@ tool.
   rebuild. An ad-hoc signature would not: its requirement is the build's hash,
   so macOS silently treats each rebuild as a new app while System Settings
   still shows the old grant. The build stops if the certificate is missing.
-- Before tagging: live adapter tests pass, the app is checked by hand on a
-  clean user account, and `CHANGELOG.md` is updated.
+- Before tagging: live adapter tests pass (`MATU_LIVE=1 scripts/check.sh`,
+  with Ollama and LM Studio running) and `CHANGELOG.md` is updated.
 
 To release version 0.2.0:
 
-1. Set `VERSION` in `scripts/bundle.sh` and `MCPServer.serverVersion` to
-   `0.2.0`.
+1. Set `VERSION` in `scripts/bundle.sh`, `MCPServer.serverVersion`, and the
+   server version in `Tests/MatuCoreTests/Fixtures/mcp/session.expected.jsonl`
+   to `0.2.0`.
 2. In `CHANGELOG.md`, rename "Unreleased" to `## [0.2.0] - <date>` and start
    a new empty "Unreleased" above it.
 3. Run `scripts/release-notes.sh 0.2.0`. It fails, saying what is wrong, if

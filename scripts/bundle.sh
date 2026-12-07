@@ -17,7 +17,10 @@ cd "$(dirname "$0")/.."
 APP=build/Matu.app
 # Stable identifier: macOS keys permissions to it.
 BUNDLE_ID=app.matu.Matu
-VERSION=0.1.0
+VERSION=0.1.0-beta.1
+# CFBundleVersion must be numbers and dots only, so a prerelease suffix such as
+# "-beta.1" is dropped there; the version people see keeps it.
+BUILD_NUMBER="${VERSION%%-*}"
 SIGN="${MATU_SIGN:-local}"
 case "$SIGN" in
 local | adhoc) ;;
@@ -66,7 +69,7 @@ cat >"$APP/Contents/Info.plist" <<EOF
   <key>CFBundleExecutable</key><string>Matu</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>

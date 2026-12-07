@@ -83,6 +83,24 @@ struct MeetingAskerTests {
         #expect(try await ask(chat) == AskAnswer(text: "Rerun first.", citedTimes: [12]))
     }
 
+    /// google/gemma-4-e4b in LM Studio copied the transcript's `[02:19]` form
+    /// into "times" without quotes, twice, so a correct answer was thrown
+    /// away as invalid JSON (live test, 2026-12-07). This is its reply's shape.
+    @Test("Times written unquoted, as [mm:ss] or mm:ss, are read as times")
+    func unquotedTimes() async throws {
+        let raw = "```json\n{\n  \"answer\": \"Rerun first.\",\n  \"times\": [\n    [00:12],\n    00:19,\n    [0:00:25]\n  ]\n}\n```"
+        let chat = PipelineFakeChat([.text(raw)])
+        #expect(try await ask(chat) == AskAnswer(text: "Rerun first.", citedTimes: [12, 19, 25]))
+        #expect(chat.requests.count == 1)
+    }
+
+    @Test("Guard: a time inside the answer's own text is left as written when the times need repair")
+    func unquotedTimesKeepAnswerText() async throws {
+        let raw = #"{"answer": "At [00:12] we agreed; see 00:19.", "times": [[00:12]]}"#
+        let chat = PipelineFakeChat([.text(raw)])
+        #expect(try await ask(chat) == AskAnswer(text: "At [00:12] we agreed; see 00:19.", citedTimes: [12]))
+    }
+
     @Test("Guard: malformed output gets one retry with a correction, then succeeds")
     func retryOnce() async throws {
         let chat = PipelineFakeChat([.text("The baseline is rerun."), .text(AskFixtures.answer("Rerun.", ["00:19"]))])

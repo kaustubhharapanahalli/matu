@@ -304,9 +304,11 @@ public struct MeetingAsker: Sendable {
     /// Parses a model reply; `.failure` carries what was wrong, for the correction.
     static func parse(_ raw: String, duration: Double) -> Result<AskAnswer, ParseProblem> {
         let text = ReasoningStripper.strip(raw)
-        guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close,
-              let data = String(text[open...close]).data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close else {
+            return .failure(ParseProblem("it held no JSON object"))
+        }
+        let candidate = String(text[open...close])
+        guard let object = jsonObject(candidate) ?? jsonObject(quotingBareTimes(candidate)) else {
             return .failure(ParseProblem("it held no JSON object"))
         }
         guard let answer = object["answer"] as? String else {
@@ -319,6 +321,42 @@ public struct MeetingAsker: Sendable {
             .compactMap(TimeFormat.parse)
             .filter { $0 >= 0 && $0 <= duration }
         return .success(AskAnswer(text: trimmed, citedTimes: Array(Set(times)).sorted()))
+    }
+
+    private static func jsonObject(_ text: String) -> [String: Any]? {
+        guard let data = text.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// Quotes times a model wrote bare, outside any string: `[02:19]` and
+    /// `02:19` become `"02:19"`. Small models copy the transcript's `[mm:ss]`
+    /// form into "times" and repeat it after a correction (google/gemma-4-e4b,
+    /// 2026-12-07). Text inside strings, such as the answer, is never changed.
+    static func quotingBareTimes(_ text: String) -> String {
+        let time = #"\d{1,2}:\d{2}(?::\d{2})?"#
+        let bracketed = try! NSRegularExpression(pattern: #"\[\s*("# + time + #")\s*\]"#)
+        let bare = try! NSRegularExpression(pattern: #"(?<![\w:"])("# + time + #")(?![\w:"])"#)
+        func repair(_ part: String) -> String {
+            var s = part
+            s = bracketed.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "\"$1\"")
+            s = bare.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "\"$1\"")
+            return s
+        }
+        // Split into runs outside and inside string literals; repair only the outside runs.
+        var result = "", outside = "", inString = false, escaped = false
+        for c in text {
+            if inString {
+                result.append(c)
+                if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { inString = false }
+            } else if c == "\"" {
+                result += repair(outside) + "\""
+                outside = ""
+                inString = true
+            } else {
+                outside.append(c)
+            }
+        }
+        return result + repair(outside)
     }
 
     /// What was wrong with a model reply, worded for the correction message.
