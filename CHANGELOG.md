@@ -5,7 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
-## [0.1.0-beta.1] - 2026-12-07
+## [0.1.0] - 2026-12-07
+
+The first release. Same as 0.1.0-beta.1, which was published to test the release workflow.
 
 ### Added
 
@@ -48,3 +50,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Importing an audio file no longer blocks Swift's shared thread pool while it decodes. With several imports at once, every thread waited on the others and nothing finished; this froze the test run on the 3-core CI runner.
 - With Ollama, Matu now turns the model's reasoning off (`reasoning_effort: "none"`). Gemma 4 26B otherwise reasoned past the answer limit on a 23-minute meeting without answering; with reasoning off it summarised the same meeting in 36 seconds.
 - Replacing the notepad's text (as a finished or failed summary does) could set an empty selection, which AppKit rejects with an exception. That exception came seconds before a crash after a failed summary; the selection is now always valid.
+
+## [0.1.0-beta.1] - 2026-12-07
+
+Prerelease of 0.1.0, made to test the release workflow. Its changes are listed under 0.1.0.
