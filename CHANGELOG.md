@@ -5,6 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## [0.1.1] - 2026-12-08
+
+### Fixed
+
+- A recording no longer stops when the microphone changes, for example when
+  AirPods connect or a headset is unplugged. Matu reopens the new microphone
+  and keeps recording; the seconds the switch took are saved as silence, so
+  your voice stays in step with the call audio and your notes. A recording
+  stops only if no microphone can be opened at all.
+- When a recording does stop on an error, Matu now saves its length and your
+  notes, and the message says the audio up to then is kept ("Recording
+  stopped early") rather than that it could not be saved.
+
 ## [0.1.0] - 2026-12-07
 
 The first release. Same as 0.1.0-beta.1, which was published to test the release workflow.
