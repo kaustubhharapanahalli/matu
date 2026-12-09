@@ -11,8 +11,12 @@ import MatuCore
 ///   nothing is recorded. Call mode never falls back to mic only.
 /// - Pausing keeps the inputs running but drops their buffers, so the files
 ///   contain only recorded audio and their time line equals `elapsed`.
-/// - If a file write fails, or a source stops by itself (microphone
-///   unplugged, system-audio stream stopped), the recording stops at once,
+/// - When the microphone changes (AirPods connect, a headset is unplugged),
+///   the microphone reopens on the new device and the recording goes on. The
+///   seconds without microphone audio are written as silence, so `mic.caf`
+///   stays in step with `system.caf` and with the notes' times.
+/// - If a file write fails, or a source stops by itself and cannot recover
+///   (system-audio stream stopped, no microphone left), the recording stops at once,
 ///   `onFailure` is called, and `resume`/`stop` throw
 ///   `CaptureError.writeFailed`. What was written before the failure is kept.
 ///
@@ -32,12 +36,16 @@ public final class MeetingRecorder: AudioCapturing, @unchecked Sendable {
     private final class Track {
         let name: String
         let source: any AudioSource
+        let format: AVAudioFormat
         let writer: any AudioTrackWriter
         let sink: TrackSink<AVAudioPCMBuffer>
-        init(name: String, source: any AudioSource, writer: any AudioTrackWriter,
-             sink: TrackSink<AVAudioPCMBuffer>) {
+        /// Frames written to the file so far. Guarded by the recorder's lock.
+        var framesWritten: AVAudioFramePosition = 0
+        init(name: String, source: any AudioSource, format: AVAudioFormat,
+             writer: any AudioTrackWriter, sink: TrackSink<AVAudioPCMBuffer>) {
             self.name = name
             self.source = source
+            self.format = format
             self.writer = writer
             self.sink = sink
         }
@@ -173,7 +181,8 @@ public final class MeetingRecorder: AudioCapturing, @unchecked Sendable {
                 let name = track.name
                 try await track.source.start(
                     onBuffer: { [weak self] buffer in self?.received(buffer, on: name) },
-                    onError: { [weak self] message in self?.fail(track: name, message: message) })
+                    onError: { [weak self] message in self?.fail(track: name, message: message) },
+                    onRestart: { [weak self] in self?.padToRecordedTime(track: name) })
             }
         } catch {
             if let session {
@@ -276,7 +285,7 @@ public final class MeetingRecorder: AudioCapturing, @unchecked Sendable {
         let sink = TrackSink<AVAudioPCMBuffer>(
             write: { try writer.write($0) },
             onFailure: { [weak self] message in self?.fail(track: name, message: message) })
-        return Track(name: name, source: source, writer: writer, sink: sink)
+        return Track(name: name, source: source, format: format, writer: writer, sink: sink)
     }
 
     private func received(_ buffer: AVAudioPCMBuffer, on name: String) {
@@ -287,6 +296,7 @@ public final class MeetingRecorder: AudioCapturing, @unchecked Sendable {
         lock.unlock()
 
         guard track.sink.receive(buffer) else { return }
+        lock.withLock { track.framesWritten += AVAudioFramePosition(buffer.frameLength) }
         var level: Float = 0
         if let data = buffer.floatChannelData {
             level = LevelMeter.rms(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
@@ -296,6 +306,39 @@ public final class MeetingRecorder: AudioCapturing, @unchecked Sendable {
             if name == Self.micFileName { s.micLevel = level } else { s.systemLevel = level }
         }
         lock.unlock()
+    }
+
+    /// Writes silence to `name`'s file until it is as long as the recorded
+    /// time, after its source reopened on a new device.
+    ///
+    /// Why: the seconds a device switch takes produce no buffers. Without
+    /// filling them, everything the microphone records afterwards would sit
+    /// earlier in `mic.caf` than it happened, out of step with `system.caf`
+    /// and with the notes. Recorded time excludes pauses, as the files do,
+    /// so a switch during a pause adds nothing for the pause.
+    private func padToRecordedTime(track name: String) {
+        lock.lock()
+        guard case .active(let s) = phase, s.failure == nil,
+              let track = s.tracks.first(where: { $0.name == name })
+        else { lock.unlock(); return }
+        let target = AVAudioFramePosition((s.clock.elapsed * track.format.sampleRate).rounded())
+        var missing = target - track.framesWritten
+        lock.unlock()
+
+        // At most one second per buffer, so a long gap never needs one huge
+        // allocation.
+        let chunk = AVAudioFramePosition(track.format.sampleRate)
+        while missing > 0 {
+            let frames = AVAudioFrameCount(min(missing, chunk))
+            guard let silence = AVAudioPCMBuffer(pcmFormat: track.format, frameCapacity: frames) else { return }
+            silence.frameLength = frames
+            // A new buffer's memory is not documented to be zeroed.
+            let list = UnsafeMutableAudioBufferListPointer(silence.mutableAudioBufferList)
+            for b in list where b.mData != nil { memset(b.mData, 0, Int(b.mDataByteSize)) }
+            guard track.sink.receive(silence, evenWhilePaused: true) else { return }
+            lock.withLock { track.framesWritten += AVAudioFramePosition(frames) }
+            missing -= AVAudioFramePosition(frames)
+        }
     }
 
     private func fail(track name: String, message: String) {

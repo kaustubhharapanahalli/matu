@@ -79,4 +79,16 @@ struct TrackSinkTests {
         #expect(p.written.isEmpty)
         #expect(p.failures.isEmpty)
     }
+
+    @Test("Silence padding is written while paused, but never after close")
+    func writeWhilePaused() {
+        let p = Probe()
+        let s = p.sink()
+        s.isPaused = true
+        #expect(!s.receive(1))
+        #expect(s.receive(2, evenWhilePaused: true))
+        s.close()
+        #expect(!s.receive(3, evenWhilePaused: true))
+        #expect(p.written == [2])
+    }
 }

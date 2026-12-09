@@ -21,6 +21,7 @@ private final class FakeSource: AudioSource, @unchecked Sendable {
     private(set) var stopped = false
     private var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private var onError: (@Sendable (String) -> Void)?
+    private var onRestart: (@Sendable () -> Void)?
 
     init(sampleRate: Double = 16_000) {
         format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
@@ -29,10 +30,12 @@ private final class FakeSource: AudioSource, @unchecked Sendable {
     func bufferFormat() throws -> AVAudioFormat { format }
 
     func start(onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
-               onError: @escaping @Sendable (String) -> Void) async throws {
+               onError: @escaping @Sendable (String) -> Void,
+               onRestart: @escaping @Sendable () -> Void) async throws {
         if let failToStart { throw failToStart }
         self.onBuffer = onBuffer
         self.onError = onError
+        self.onRestart = onRestart
         started = true
     }
 
@@ -47,6 +50,10 @@ private final class FakeSource: AudioSource, @unchecked Sendable {
     }
 
     func fail(_ message: String) { onError?(message) }
+
+    /// Reports that the source reopened on a new device, as `MicSource` does
+    /// after the microphone changes.
+    func restarted() { onRestart?() }
 }
 
 private struct DiskFull: Error, CustomStringConvertible {
@@ -92,6 +99,15 @@ private struct Rig {
 
     func frames(_ name: String) throws -> AVAudioFramePosition {
         try AVAudioFile(forReading: folder.appendingPathComponent(name)).length
+    }
+
+    /// The first channel of a track, as float samples.
+    func samples(_ name: String) throws -> [Float] {
+        let file = try AVAudioFile(forReading: folder.appendingPathComponent(name))
+        let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                      frameCapacity: AVAudioFrameCount(file.length))!
+        try file.read(into: buffer)
+        return Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
     }
 }
 
@@ -282,6 +298,56 @@ struct MeetingRecorderTests {
         try await rig.recorder.start(mode: .inPerson, folder: rig.folder)
         rig.clock.advance(1)
         #expect(try await rig.recorder.stop().duration == 1)
+    }
+
+    @Test("Functional: a microphone change mid-call pads the gap with silence and keeps recording")
+    func micDeviceChange() async throws {
+        let rig = Rig()
+        let box = FailureBox()
+        rig.recorder.onFailure = { box.add($0) }
+        try await rig.recorder.start(mode: .call, folder: rig.folder)
+        rig.mic.emit(frames: 16_000)              // 1 s at 16 kHz
+        rig.system.emit(frames: 3 * 48_000)
+        rig.clock.advance(3)                      // the switch left 2 s without mic audio
+        rig.mic.restarted()
+        rig.mic.emit(frames: 8_000, value: 0.5)   // 0.5 s from the new device
+        rig.clock.advance(0.5)
+        let result = try await rig.recorder.stop()
+
+        #expect(box.errors.isEmpty)
+        #expect(result.duration == 3.5)
+        #expect(try rig.frames("mic.caf") == 3 * 16_000 + 8_000)
+        let mic = try rig.samples("mic.caf")
+        #expect(mic[16_000..<48_000].allSatisfy { $0 == 0 })
+        #expect(mic[48_000] == 0.5)
+    }
+
+    @Test("Guard: no silence is added when the mic is not behind the recording time")
+    func micRestartWithoutGap() async throws {
+        let rig = Rig()
+        try await rig.recorder.start(mode: .inPerson, folder: rig.folder)
+        rig.mic.emit(frames: 16_000)
+        rig.clock.advance(0.5)                    // mic ahead of the clock
+        rig.mic.restarted()
+        _ = try await rig.recorder.stop()
+        #expect(try rig.frames("mic.caf") == 16_000)
+    }
+
+    @Test("Guard: the gap is measured in recorded time, so a pause adds no silence")
+    func micRestartAcrossPause() async throws {
+        let rig = Rig()
+        try await rig.recorder.start(mode: .inPerson, folder: rig.folder)
+        rig.mic.emit(frames: 16_000)
+        rig.clock.advance(2)                      // 1 s of mic missing before the pause
+        await rig.recorder.pause()
+        rig.clock.advance(60)
+        rig.mic.restarted()                       // the device changes while paused
+        try await rig.recorder.resume()
+        rig.mic.emit(frames: 4_000)
+        rig.clock.advance(0.25)
+        let result = try await rig.recorder.stop()
+        #expect(result.duration == 2.25)
+        #expect(try rig.frames("mic.caf") == 2 * 16_000 + 4_000)
     }
 
     @Test("Same input buffers give byte-identical files (determinism)")

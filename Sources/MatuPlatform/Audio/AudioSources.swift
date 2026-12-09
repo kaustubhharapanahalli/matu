@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreGraphics
 import Foundation
+import os
 import MatuCore
 import ScreenCaptureKit
 
@@ -16,8 +17,12 @@ protocol AudioSource: AnyObject {
     ///   - onBuffer: Called for every buffer.
     ///   - onError: Called if the source stops by itself (device removed,
     ///     stream stopped by the system).
+    ///   - onRestart: Called when the source reopened on a new device after a
+    ///     gap, before the first buffer from that device. Buffers keep the
+    ///     format of `bufferFormat()`.
     func start(onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
-               onError: @escaping @Sendable (String) -> Void) async throws
+               onError: @escaping @Sendable (String) -> Void,
+               onRestart: @escaping @Sendable () -> Void) async throws
     /// Stops delivering buffers. Safe to call more than once.
     func stop() async
 }
@@ -50,11 +55,31 @@ struct SystemPermissions: CapturePermissionChecking {
     }
 }
 
-/// Microphone through `AVAudioEngine`'s input node, in the node's native
-/// format (usually 48 kHz float32, one or more channels).
+/// Microphone through `AVAudioEngine`'s input node. Buffers are delivered in
+/// the format the input had when recording started (usually 48 kHz float32,
+/// one or more channels).
+///
+/// When the input device changes mid-recording (AirPods connect, a headset is
+/// unplugged, the default input is switched), the engine stops itself. The
+/// source then reopens on the new default input, converts its buffers to the
+/// starting format, and calls `onRestart` before the first of them. Only if
+/// no input can be opened after a few tries does it call `onError`.
 final class MicSource: AudioSource, @unchecked Sendable {
+    /// How many times to try opening the new input after a change.
+    static let reopenAttempts = 5
+    /// The wait before the first retry; it doubles each time. A device that
+    /// is still connecting often reports no input for a moment.
+    static let firstRetryDelay = 0.2
+
     private let engine = AVAudioEngine()
+    /// Serialises start, reopen and stop.
+    private let queue = DispatchQueue(label: "matu.mic")
     private var observer: NSObjectProtocol?
+    private var target: AVAudioFormat?
+    private var stopped = false
+    private var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    private var onError: (@Sendable (String) -> Void)?
+    private var onRestart: (@Sendable () -> Void)?
 
     func bufferFormat() throws -> AVAudioFormat {
         let f = engine.inputNode.outputFormat(forBus: 0)
@@ -63,18 +88,53 @@ final class MicSource: AudioSource, @unchecked Sendable {
     }
 
     func start(onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
-               onError: @escaping @Sendable (String) -> Void) async throws {
+               onError: @escaping @Sendable (String) -> Void,
+               onRestart: @escaping @Sendable () -> Void) async throws {
+        try queue.sync {
+            let format = try bufferFormat()
+            target = format
+            stopped = false
+            self.onBuffer = onBuffer
+            self.onError = onError
+            self.onRestart = onRestart
+            try open(target: format)
+            observer = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+            ) { [weak self] _ in
+                self?.queue.async { self?.reopen() }
+            }
+        }
+    }
+
+    func stop() async {
+        queue.sync {
+            stopped = true
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+    }
+
+    /// Installs the tap on the current input, converting to `target`, and
+    /// starts the engine. Runs on `queue`.
+    /// - Parameter beforeStart: Called once the tap is in place, before any
+    ///   buffer can arrive.
+    private func open(target: AVAudioFormat, beforeStart: () -> Void = {}) throws {
         let format = try bufferFormat()
+        let converter = try BufferConverter(from: format, to: target)
+        let onBuffer = self.onBuffer
+        let onError = self.onError
+        let reported = OSAllocatedUnfairLock(initialState: false)
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
-            onBuffer(buffer)
+            do {
+                if let converted = try converter.convert(buffer) { onBuffer?(converted) }
+            } catch {
+                let first = reported.withLock { done in defer { done = true }; return !done }
+                if first { onError?("The microphone's audio could not be converted: \(error)") }
+            }
         }
-        // A device change (headset plugged in, AirPods connecting) stops the
-        // engine. Report it instead of silently writing nothing.
-        observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { _ in
-            onError("The microphone changed during recording (device switched or disconnected)")
-        }
+        beforeStart()
         engine.prepare()
         do {
             try engine.start()
@@ -84,11 +144,29 @@ final class MicSource: AudioSource, @unchecked Sendable {
         }
     }
 
-    func stop() async {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+    /// After a device change: reopens on the new input, retrying while it
+    /// settles. Runs on `queue`.
+    private func reopen() {
+        guard !stopped, let target else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        var delay = Self.firstRetryDelay
+        var lastError: Error = RecorderError.noMicrophone
+        for attempt in 1...Self.reopenAttempts {
+            do {
+                try open(target: target, beforeStart: { onRestart?() })
+                return
+            } catch {
+                lastError = error
+                engine.inputNode.removeTap(onBus: 0)
+                if attempt < Self.reopenAttempts {
+                    Thread.sleep(forTimeInterval: delay)
+                    delay *= 2
+                    if stopped { return }
+                }
+            }
+        }
+        onError?("The microphone changed and no microphone could be opened (\(lastError))")
     }
 }
 
@@ -120,7 +198,8 @@ final class SystemAudioSource: NSObject, AudioSource, SCStreamOutput, SCStreamDe
     }
 
     func start(onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
-               onError: @escaping @Sendable (String) -> Void) async throws {
+               onError: @escaping @Sendable (String) -> Void,
+               onRestart: @escaping @Sendable () -> Void) async throws {
         self.onBuffer = onBuffer
         self.onError = onError
         let content: SCShareableContent

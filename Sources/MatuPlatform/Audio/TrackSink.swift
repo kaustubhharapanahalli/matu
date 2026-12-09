@@ -40,11 +40,15 @@ final class TrackSink<Buffer>: @unchecked Sendable {
     var buffersWritten: Int { lock.lock(); defer { lock.unlock() }; return _buffersWritten }
 
     /// Writes `buffer` unless paused, closed or failed.
+    /// - Parameters:
+    ///   - buffer: The buffer.
+    ///   - evenWhilePaused: Write it even while paused. For silence that
+    ///     fills a gap recorded before the pause.
     /// - Returns: `true` if the buffer was written.
     @discardableResult
-    func receive(_ buffer: Buffer) -> Bool {
+    func receive(_ buffer: Buffer, evenWhilePaused: Bool = false) -> Bool {
         lock.lock()
-        guard !_isPaused, !_closed, _failure == nil else {
+        guard !_isPaused || evenWhilePaused, !_closed, _failure == nil else {
             lock.unlock()
             return false
         }
