@@ -5,6 +5,38 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-09
+
+### Changed
+
+- Summaries are organised by topic. The model now writes a title, the people
+  who took part with their roles, and a block for each topic discussed: a
+  short summary and labelled key points (for example "Decision" or "Result"),
+  each with its time in the meeting. The overview is drawn from the topics.
+  The page and `summary.md` show, in order: the overview, People, the action
+  items, your notes filled out, Topics, then the template's other sections.
+- The built-in templates' prompts are rewritten. Each template now says what
+  its meeting type is for and what its topics should cover. An owner is
+  given only when the meeting says who, spelled as in the participants list,
+  and every time is copied from a transcript line rather than invented. The General template's sections are Decisions, Action
+  items and Open questions.
+- Search, **Ask about this meeting** and the follow-up email include the
+  topics and their key points.
+
+### Added
+
+- A meeting still called by its default name ("Meeting", "Call", or "Name
+  call") takes the title the model suggests the first time it is summarised.
+  A title you typed, a calendar event's title, and **Summarise again** leave
+  the title alone.
+
+### Notes
+
+- The longer prompt needs a context of about 2,400 tokens or more to
+  summarise; the default (32,000 tokens) is far above that.
+- Summaries saved by earlier versions, with no topics or people, still open
+  and display as before.
+
 ## [0.1.1] - 2026-12-08
 
 ### Fixed
