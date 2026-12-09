@@ -4,6 +4,13 @@ import Testing
 
 @Suite("Error messages")
 struct ErrorMessagesTests {
+    @Test("A recording that stopped on a failure says the audio up to then is kept, not that it was lost")
+    func captureFailureTitle() {
+        let m = ErrorMessages.message(for: CaptureError.writeFailed("mic.caf: The microphone changed"))
+        #expect(m.title == "Recording stopped early")
+        #expect(m.detail == "mic.caf: The microphone changed. The audio recorded until then is saved; choose Process again on the meeting to transcribe it.")
+    }
+
     /// One value of every case of every mapped error type.
     static let everyError: [any Error] = [
         CaptureError.permissionDenied(.microphone), CaptureError.permissionDenied(.systemAudio),

@@ -116,10 +116,14 @@ final class RecorderController {
         } catch {
             apply(.stopFailed)
             self.error = ErrorMessages.message(for: error)
-            if var m = meeting, let store {
-                m.status = .failed
-                m.errorMessage = ErrorMessages.message(for: error).title
-                try? store.save(m)
+            // The audio up to the failure is on disk: keep the recorded
+            // length (the last tick, frozen at the failure) and the notes.
+            if let m = meeting, let store {
+                let failed = FailedRecording.meeting(m, recordedSeconds: elapsed,
+                                                     reason: ErrorMessages.message(for: error).title)
+                do { try store.save(failed) } catch { self.error = ErrorMessages.message(for: error) }
+                meeting = failed
+                saveNotes(force: true)
             }
             meeting = nil
             return nil

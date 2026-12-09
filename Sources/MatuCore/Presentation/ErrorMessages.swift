@@ -97,8 +97,8 @@ public enum ErrorMessages {
         case .notRecording:
             return UserMessage(title: "Not recording", detail: "There is no recording to pause or stop.")
         case .writeFailed(let why):
-            return UserMessage(title: "Recording stopped: audio could not be saved",
-                               detail: "\(why). What was recorded before the error is kept.")
+            return UserMessage(title: "Recording stopped early",
+                               detail: "\(why). The audio recorded until then is saved; choose Process again on the meeting to transcribe it.")
         }
     }
 

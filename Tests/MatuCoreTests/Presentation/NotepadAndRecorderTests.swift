@@ -194,3 +194,30 @@ struct RecorderStateMachineTests {
         }
     }
 }
+
+@Suite("Recording that stopped on a failure")
+struct FailedRecordingTests {
+    let meeting = Meeting(id: "2026-12-08_180109_cc4e", title: "Zoom call",
+                          createdAt: Date(timeIntervalSince1970: 1_796_000_000), mode: .call)
+
+    @Test("The recorded length and the reason are saved, and the meeting is marked failed")
+    func savesLengthAndReason() {
+        let m = FailedRecording.meeting(meeting, recordedSeconds: 4_330.5, reason: "Recording stopped early")
+        #expect(m.status == .failed)
+        #expect(m.duration == 4_330.5)
+        #expect(m.errorMessage == "Recording stopped early")
+        #expect(m.id == meeting.id && m.title == meeting.title && m.mode == meeting.mode)
+    }
+
+    @Test("Guard: an unusable length is saved as 0, which processing replaces with the transcript's end",
+          arguments: [-1.0, .nan, .infinity])
+    func unusableLength(_ seconds: Double) {
+        #expect(FailedRecording.meeting(meeting, recordedSeconds: seconds, reason: "x").duration == 0)
+    }
+
+    @Test("Determinism: the same input gives the same meeting")
+    func deterministic() {
+        #expect(FailedRecording.meeting(meeting, recordedSeconds: 12, reason: "r")
+            == FailedRecording.meeting(meeting, recordedSeconds: 12, reason: "r"))
+    }
+}
