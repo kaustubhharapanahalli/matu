@@ -11,6 +11,8 @@ private enum AskFixtures {
     static let notes = [NoteLine(text: "PEMS-BAY normalisation?", time: 11), NoteLine(text: "", time: 20, isMark: true)]
     static let summary = Summary(
         templateID: "general", overview: "Agreed to hold back PEMS-BAY results.",
+        topics: [SummaryTopic(title: "PEMS-BAY normalisation", time: 12, summary: "The baseline used a different scaler.",
+                              points: [SummaryPoint(label: "Plan", text: "Rerun with their normalisation.", time: 12)])],
         sections: [SummarySection(title: "Decisions", items: [SummaryItem(text: "Main table uses METR-LA only.", time: 19)])],
         filledNotes: [], model: "m")
     static let duration: Double = 30
@@ -61,6 +63,8 @@ struct MeetingAskerTests {
         #expect(system.contains("PEMS-BAY normalisation?"))
         #expect(system.contains("Main table uses METR-LA only."))
         #expect(system.contains("Agreed to hold back PEMS-BAY results."))
+        #expect(system.contains("Topic [00:12] PEMS-BAY normalisation: The baseline used a different scaler."))
+        #expect(system.contains("- [00:12] Plan: Rerun with their normalisation."))
         #expect(system.contains("only"))
         #expect(system.contains(#""answer""#) && system.contains(#""times""#))
         #expect(system.contains("complete transcript"))

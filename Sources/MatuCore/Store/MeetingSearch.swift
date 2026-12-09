@@ -159,6 +159,15 @@ public struct MeetingSearch: Sendable {
             if let summary = attempt({ try store.loadSummary(id: meeting.id) }) {
                 var index = 0
                 add(.summary, summary.overview, index: index, time: nil, speaker: nil)
+                for topic in summary.topics {
+                    index += 1
+                    add(.summary, "\(topic.title): \(topic.summary)", index: index, time: topic.time, speaker: nil)
+                    for point in topic.points {
+                        index += 1
+                        let text = point.label.map { "\($0): \(point.text)" } ?? point.text
+                        add(.summary, text, index: index, time: point.time, speaker: nil)
+                    }
+                }
                 for section in summary.sections {
                     for item in section.items {
                         index += 1

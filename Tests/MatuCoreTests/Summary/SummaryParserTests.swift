@@ -8,14 +8,23 @@ struct SummaryParserTests {
     let template = SummaryTemplate(id: "t", name: "Test", sections: ["Decisions", "Action items"])
     let notes = [NoteLine(text: "seeds?", time: 126), NoteLine(text: "", time: 216, isMark: true)]
 
-    /// A valid answer; `sections` and `filled` replace the defaults when given.
-    func answer(sections: String? = nil, filled: String? = nil) -> String {
+    /// The default topics: one with a labelled, timed point.
+    static let defaultTopics = #"""
+        [{"title": "Seed count for the paper", "time": "02:04", "summary": "One seed is not enough; run five.",
+          "points": [{"label": "Decision", "text": "Every table uses five seeds.", "time": "02:39"}]}]
+        """#
+
+    /// A valid answer; `sections`, `filled` and `topics` replace the defaults when given.
+    func answer(sections: String? = nil, filled: String? = nil, topics: String? = nil,
+                extra: String = "") -> String {
         let s = sections ?? #"""
             [{"title": "Decisions", "items": [{"text": "Use five seeds", "time": "02:39", "owner": null}]},
              {"title": "Action items", "items": [{"text": "Send method draft", "time": "03:47", "owner": "Me"}]}]
             """#
         let f = filled ?? #"[{"index": 0, "detail": "Only one seed so far; run five."}]"#
-        return #"{"overview": "Planned reruns.", "sections": "# + s + #", "filled_notes": "# + f + "}"
+        let t = topics ?? Self.defaultTopics
+        return #"{"# + extra + #""overview": "Planned reruns.", "topics": "# + t + #", "sections": "# + s
+            + #", "filled_notes": "# + f + "}"
     }
 
     func parse(_ raw: String, duration: Double = 300) throws -> Summary {
@@ -43,7 +52,7 @@ struct SummaryParserTests {
 
     @Test("a missing filled_notes key means no note was filled")
     func filledNotesAbsent() throws {
-        let raw = #"{"overview": "x", "sections": [{"title": "Decisions", "items": []}, {"title": "Action items", "items": []}]}"#
+        let raw = #"{"overview": "x", "topics": [], "sections": [{"title": "Decisions", "items": []}, {"title": "Action items", "items": []}]}"#
         #expect(try parse(raw).filledNotes.map(\.detail) == ["", ""])
     }
 
@@ -163,5 +172,101 @@ struct SummaryParserTests {
     func duplicateNoteIndex() {
         let raw = answer(filled: #"[{"index": 1, "detail": "a"}, {"index": 1, "detail": "b"}]"#)
         #expect(throws: SummaryError.duplicateNoteIndex(1)) { try parse(raw) }
+    }
+
+    // MARK: Topics, people and title
+
+    @Test("topics come back in order with times in seconds and labelled points")
+    func topics() throws {
+        #expect(try parse(answer()).topics == [
+            SummaryTopic(title: "Seed count for the paper", time: 124, summary: "One seed is not enough; run five.",
+                         points: [SummaryPoint(label: "Decision", text: "Every table uses five seeds.", time: 159)]),
+        ])
+    }
+
+    @Test("title and people are read and trimmed; people without a name are dropped")
+    func titleAndPeople() throws {
+        let raw = answer(extra: #""title": "  Seeds and the workshop deadline ", "people": [{"name": " Priya ", "role": " Advisor "}, {"name": "Me", "role": ""}, {"name": "  ", "role": "x"}], "#)
+        let s = try parse(raw)
+        #expect(s.title == "Seeds and the workshop deadline")
+        #expect(s.people == [SummaryPerson(name: "Priya", role: "Advisor"), SummaryPerson(name: "Me", role: "")])
+    }
+
+    @Test("a missing title or people list means none; a missing role is empty")
+    func titleAndPeopleAbsent() throws {
+        #expect(try parse(answer()).title == "")
+        #expect(try parse(answer()).people == [])
+        #expect(try parse(answer(extra: #""people": [{"name": "Priya"}], "#)).people == [SummaryPerson(name: "Priya")])
+    }
+
+    @Test("a blank or missing label becomes nil; a topic without summary or points is kept empty")
+    func labelsNormalised() throws {
+        let raw = answer(topics: #"""
+            [{"title": "A", "time": null, "summary": "s", "points": [{"label": "  ", "text": " one "}, {"text": "two", "time": null}]},
+             {"title": "B"}]
+            """#)
+        #expect(try parse(raw).topics == [
+            SummaryTopic(title: "A", summary: "s", points: [SummaryPoint(text: "one"), SummaryPoint(text: "two")]),
+            SummaryTopic(title: "B", summary: ""),
+        ])
+    }
+
+    @Test("repair: points written as plain strings become unlabelled points")
+    func pointsAsStrings() throws {
+        let raw = answer(topics: #"[{"title": "A", "time": "00:10", "summary": "s", "points": ["First.", "Second."]}]"#)
+        #expect(try parse(raw).topics[0].points == [SummaryPoint(text: "First."), SummaryPoint(text: "Second.")])
+    }
+
+    @Test("repair: a time missing its closing quote is mended, before , } or ]")
+    func missingTimeQuote() throws {
+        let raw = answer(sections: #"""
+            [{"title": "Decisions", "items": [{"text": "Use five seeds", "time": "02:39, "owner": null}]},
+             {"title": "Action items", "items": [{"text": "Send method draft", "owner": "Me", "time": "03:47}]}]
+            """#)
+        #expect(try parse(raw).sections == parse(answer()).sections)
+    }
+
+    @Test("repair: text that only looks like a broken time is left alone")
+    func timeRepairIsNarrow() {
+        #expect(SummaryParser.repairTimeQuotes(#"{"time": "02:39"}"#) == #"{"time": "02:39"}"#)
+        #expect(SummaryParser.repairTimeQuotes(#"{"text": "at 02:39, then"}"#) == #"{"text": "at 02:39, then"}"#)
+        #expect(SummaryParser.repairTimeQuotes(#"{"time": "1:02:39]"#) == #"{"time": "1:02:39"]"#)
+    }
+
+    @Test("repair: stray closing braces or text with braces after the object are ignored")
+    func strayAfterObject() throws {
+        let expected = try parse(answer())
+        #expect(try parse(answer() + "}") == expected)
+        #expect(try parse(answer() + "]}\n") == expected)
+        #expect(try parse(answer() + "\nNote: {not json}") == expected)
+    }
+
+    @Test("braces inside strings do not end the object early")
+    func bracesInStrings() throws {
+        let raw = answer(topics: #"[{"title": "Set {A} and \"quotes\" }", "time": null, "summary": "}", "points": []}]"#)
+        #expect(try parse(raw).topics[0].title == #"Set {A} and "quotes" }"#)
+    }
+
+    @Test("guard: an answer without topics throws invalidJSON")
+    func topicsRequired() {
+        let raw = #"{"overview": "x", "sections": [{"title": "Decisions", "items": []}, {"title": "Action items", "items": []}]}"#
+        do { _ = try parse(raw); Issue.record("did not throw") } catch {
+            guard case SummaryError.invalidJSON(let why) = error else { Issue.record("wrong error \(error)"); return }
+            #expect(why.contains("topics"))
+        }
+    }
+
+    @Test("guard: a topic or point time outside the meeting is rejected")
+    func topicTimesValidated() {
+        let late = answer(topics: #"[{"title": "A", "time": "09:00", "summary": "s", "points": []}]"#)
+        #expect(throws: SummaryError.timeOutOfRange("09:00", duration: 300)) { try parse(late) }
+        let bad = answer(topics: #"[{"title": "A", "time": "00:10", "summary": "s", "points": [{"text": "p", "time": "soon"}]}]"#)
+        #expect(throws: SummaryError.invalidTime("soon")) { try parse(bad) }
+    }
+
+    @Test("a cut-off answer is still refused, not half-read")
+    func truncatedRefused() {
+        let raw = String(answer().dropLast(40))
+        #expect(throws: SummaryError.self) { try parse(raw) }
     }
 }

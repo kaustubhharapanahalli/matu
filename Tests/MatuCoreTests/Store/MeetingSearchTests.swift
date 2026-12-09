@@ -118,6 +118,22 @@ struct MeetingSearchTests {
         #expect(hits[0].itemIndex == 0)
     }
 
+    @Test("Summary topics: titles, summaries and labelled points are searchable and keep their times")
+    func topicHits() throws {
+        let tmp = try TempRoot()
+        let summary = Summary(
+            templateID: "general", overview: "o",
+            topics: [SummaryTopic(title: "Venue shortlist", time: 30, summary: "Two halls compared.",
+                                  points: [SummaryPoint(label: "Cost", text: "The riverside hall is cheaper.", time: 44),
+                                           SummaryPoint(label: nil, text: "Parking is limited.", time: nil)])],
+            sections: [], filledNotes: [], model: "m")
+        let search = MeetingSearch(store: try storeWith(tmp, summary: summary))
+        #expect(try search.search("halls").map(\.time) == [30])
+        #expect(try search.search("riverside").map(\.time) == [44])
+        #expect(try search.search("cost riverside").count == 1)
+        #expect(try search.search("parking").map(\.time) == [nil])
+    }
+
     @Test("Summary: overview, item text, item owner and filled notes are searchable; timed items keep their time")
     func summaryHits() throws {
         let tmp = try TempRoot()

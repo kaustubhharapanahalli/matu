@@ -438,7 +438,8 @@ struct MarginRow<Content: View>: View {
     }
 }
 
-/// The summary as a page: Overview, your notes filled out, then the template's sections.
+/// The summary as a page, in `SummaryPage`'s order: Overview, People, action
+/// items, your notes filled out, the topics, then the template's other sections.
 struct SummaryPageView: View {
     let model: AppModel
     let meeting: Meeting
@@ -451,8 +452,24 @@ struct SummaryPageView: View {
             let done = model.localState.doneActions[meeting.id] ?? []
             let items = ActionItems.items(in: s)
             VStack(alignment: .leading, spacing: Ros.space(.s6)) {
-                ForEach(Array(SummaryPage.sections(s, done: done).enumerated()), id: \.offset) { _, sec in
+                let page = SummaryPage.sections(s, done: done)
+                ForEach(Array(page.enumerated()), id: \.offset) { i, sec in
                     switch sec.kind {
+                    case .people:
+                        block(sec.label) {
+                            VStack(alignment: .leading, spacing: Ros.space(.s1)) {
+                                ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
+                                    personLine(l)
+                                }
+                            }
+                        }
+                    case .topic:
+                        // One "Topics" label over the run of topics, then each
+                        // topic as a titled paragraph with its points.
+                        VStack(alignment: .leading, spacing: Ros.space(.s4)) {
+                            if i == 0 || page[i - 1].kind != .topic { SectionLabel(text: "Topics") }
+                            topicBlock(sec)
+                        }
                     case .overview:
                         // The design opens the page with the overview as a lead
                         // paragraph, unlabelled; the label stays for VoiceOver.
@@ -508,6 +525,45 @@ struct SummaryPageView: View {
             Text(meeting.status == .ready ? "No summary file was found for this meeting." : "No summary yet.")
                 .rosText(.m, .muted)
         }
+    }
+
+    private func personLine(_ l: PageLine) -> some View {
+        let name = l.title ?? ""
+        return Group {
+            if l.text.isEmpty {
+                Text(name).rosText(.m, semibold: true)
+            } else {
+                Text("\(Text(name).bold())  \(Text(l.text).foregroundStyle(Color.ros(.muted)))").rosText(.m)
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    private func topicBlock(_ sec: PageSection) -> some View {
+        VStack(alignment: .leading, spacing: Ros.space(.s2)) {
+            MarginRow(time: sec.time, jumpTo: jumpTo) {
+                Text(sec.label).rosText(.l, semibold: true).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if !sec.intro.isEmpty { reading(sec.intro, .m) }
+            ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
+                MarginRow(time: l.time, jumpTo: jumpTo) {
+                    HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s2)) {
+                        Text("•").rosText(.m, .muted)
+                        pointText(l)
+                    }
+                }
+            }
+        }
+    }
+
+    private func pointText(_ l: PageLine) -> some View {
+        let body = l.title.map { Text("\(Text($0).bold()): \(l.text)") } ?? Text(l.text)
+        return body.rosText(.m)
+            .lineSpacing(Theme.TypeSize.m.points * (Theme.readingLineHeight - 1.2))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func actionLine(_ item: ActionItem, _ l: PageLine) -> some View {

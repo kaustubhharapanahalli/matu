@@ -3,7 +3,25 @@ Here is the summary of the meeting:
 
 ```json
 {
+  "title": "Baselines, spectral gating and the workshop deadline",
   "overview": "The user reported baseline results and early results for the spectral gating block. The advisor asked for a full DCRNN rerun and five seeds per experiment, and the two agreed to target the workshop deadline.",
+  "people": [
+    {"name": "Me", "role": "PhD student"},
+    {"name": "Advisor", "role": ""}
+  ],
+  "topics": [
+    {"title": "DCRNN gap on the baseline runs", "time": "00:31", "summary": "Graph WaveNet is close to its published MAE but DCRNN is about 5% worse, probably because it trained for 80 epochs, not 100.", "points": [
+      {"label": "Result", "text": "Graph WaveNet is within 2% of the published MAE on METR-LA and PEMS-BAY.", "time": "00:31"},
+      {"label": "Likely cause", "text": "The advisor thinks the DCRNN gap comes from training 80 instead of 100 epochs.", "time": "00:51"}
+    ]},
+    {"title": "Spectral gating block and seed count", "time": "01:50", "summary": "The new block gives about 1% lower MAE at 15 minutes on one seed, which may be noise, so every table will use five seeds.", "points": [
+      "The block is implemented and unit-tested but not yet tuned.",
+      {"label": "Decision", "text": "Every table uses five seeds, with mean and standard deviation.", "time": "02:39"}
+    ]},
+    {"title": "Logistics", "time": "03:32", "summary": "The paper targets the workshop; the method section is due Monday.", "points": [
+      {"label": "Deadline", "text": "The method section draft is due Monday.", "time": "03:47"}
+    ]}
+  ],
   "sections": [
     {"title": "Progress since last time", "items": [
       {"text": "Baseline runs finished on METR-LA and PEMS-BAY; Graph WaveNet is within 2% of the published MAE, DCRNN about 5% worse.", "time": "00:31", "owner": null},

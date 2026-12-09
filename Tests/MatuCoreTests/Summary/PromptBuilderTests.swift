@@ -59,7 +59,7 @@ struct PromptBuilderTests {
                                              chunk: segs, part: 2, of: 4)
         #expect(msgs.map(\.role) == [.system, .user])
         #expect(msgs[0].content.contains("part 2 of 4"))
-        #expect(msgs[0].content.contains("Do not write JSON"))
+        #expect(msgs[0].content.contains("Write plain text, no JSON."))
         #expect(msgs[1].content.contains("[01:41] Others: Does it beat the baseline"))
         #expect(msgs[1].content.contains("from [01:41] to [02:19]"))
     }

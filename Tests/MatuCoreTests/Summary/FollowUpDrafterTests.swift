@@ -15,6 +15,16 @@ struct FollowUpDrafterTests {
         filledNotes: [FilledNote(note: NoteLine(text: "private thought", time: 10), detail: "secret detail")],
         model: "m1")
 
+    @Test("topic titles are listed after the overview; the email still gets no topic detail")
+    func topics() {
+        var s = summary
+        s.topics = [SummaryTopic(title: "Seed count", time: 100, summary: "Long detail not for the email.",
+                                 points: [SummaryPoint(label: "Why", text: "point detail", time: 101)])]
+        let user = FollowUpDrafter.messages(summary: s, title: "T", attendees: [])[1].content
+        #expect(user.contains("Overview: Planned the reruns.\n\nTopics discussed:\n- Seed count\n\nDecisions:"))
+        #expect(!user.contains("Long detail") && !user.contains("point detail"))
+    }
+
     @Test("a system message asks for a short plain-text email; the user message carries the summary")
     func shape() {
         let msgs = FollowUpDrafter.messages(summary: summary, title: "Advisor sync", attendees: ["Dr. Rao", "Priya"])

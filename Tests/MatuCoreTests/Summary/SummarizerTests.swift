@@ -12,7 +12,8 @@ struct SummarizerTests {
     ]
     let notes = [NoteLine(text: "seeds", time: 1)]
     static let valid = #"""
-        {"overview": "Short.", "sections": [{"title": "Decisions", "items": [{"text": "Five seeds", "time": "00:00", "owner": null}]},
+        {"overview": "Short.", "topics": [{"title": "Seeds", "time": "00:00", "summary": "Five seeds.", "points": []}],
+         "sections": [{"title": "Decisions", "items": [{"text": "Five seeds", "time": "00:00", "owner": null}]},
          {"title": "Action items", "items": [{"text": "Send draft", "time": "00:05", "owner": "Me"}]}],
          "filled_notes": [{"index": 0, "detail": "Five seeds were agreed."}]}
         """#
@@ -80,7 +81,7 @@ struct SummarizerTests {
 
     @Test("guard: a missing section triggers the retry; a second failure throws invalidOutput keeping the raw text")
     func twoFailures() async throws {
-        let missing = #"{"overview": "x", "sections": [{"title": "Decisions", "items": []}]}"#
+        let missing = #"{"overview": "x", "topics": [], "sections": [{"title": "Decisions", "items": []}]}"#
         let chat = ScriptedSummaryChat([.text(missing), .text("still not JSON")])
         await #expect(throws: SummaryError.invalidOutput(raw: "still not JSON")) { try await run(chat) }
         try #require(chat.requests.count == 2)
@@ -107,7 +108,7 @@ struct SummarizerTests {
         let long = try SummaryFixtures.transcript()
         let err = ChatModelError.http(status: 500, body: "boom")
         let chat = ScriptedSummaryChat([.text("- [00:08] part one"), .error(err)])
-        await #expect(throws: err) { try await run(chat, segments: long, contextTokens: 1200) }
+        await #expect(throws: err) { try await run(chat, segments: long, contextTokens: 2600) }
         #expect(chat.requests.count == 2)
     }
 
@@ -131,10 +132,10 @@ struct SummarizerTests {
         let huge = "- [00:08] " + String(repeating: "very long notes ", count: 400)
         let chat = ScriptedSummaryChat(Array(repeating: .text(huge), count: 30))
         do {
-            _ = try await run(chat, segments: long, contextTokens: 1200)
+            _ = try await run(chat, segments: long, contextTokens: 2600)
             Issue.record("did not throw")
         } catch SummaryError.contextTooSmall(let tokens, _) {
-            #expect(tokens == 1200)
+            #expect(tokens == 2600)
         } catch {
             Issue.record("wrong error \(error)")
         }
@@ -145,7 +146,7 @@ struct SummarizerTests {
     // MARK: fitting the real context
 
     @Test("every request, map parts included, fits the usable context with the answer reserve",
-          arguments: [700, 1200, 2000, 8000])
+          arguments: [2400, 2600, 3000, 8000])
     func everyRequestFits(context: Int) async throws {
         let long = try SummaryFixtures.transcript()
         let chat = ScriptedSummaryChat(Array(repeating: .text("- [00:01] n"), count: 60) + [.text(Self.valid)])
@@ -158,7 +159,7 @@ struct SummarizerTests {
     }
 
     @Test("every request, map parts and the retry included, caps the answer at the reserve",
-          arguments: [1200, 8000, 32000])
+          arguments: [2600, 8000, 32000])
     func everyRequestCapsTheAnswer(context: Int) async throws {
         // Without a cap, a model stuck repeating itself at temperature 0
         // generates until the context is full (24 000 tokens, 10 minutes,
@@ -197,10 +198,10 @@ struct SummarizerTests {
     func replanAtServerContext() async throws {
         let long = try SummaryFixtures.transcript()
         let n = TranscriptChunker.chunks(long, maxTokens: Summarizer.transcriptBudget(
-            contextTokens: 1200, template: template, notes: notes, duration: 10),
+            contextTokens: 2600, template: template, notes: notes, duration: 10),
             overlapSegments: Summarizer.overlapSegments).count
         try #require(n >= 2)
-        let chat = ScriptedSummaryChat([Self.overflow(1200)]
+        let chat = ScriptedSummaryChat([Self.overflow(2600)]
             + Array(repeating: .text("- [00:01] n"), count: n) + [.text(Self.valid)])
         _ = try await run(chat, segments: long, contextTokens: 8000)
         #expect(chat.requests.count == 1 + n + 1)

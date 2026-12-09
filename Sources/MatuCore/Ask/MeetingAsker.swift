@@ -261,6 +261,15 @@ public struct MeetingAsker: Sendable {
     private static func summaryBlock(_ summary: Summary?) -> String {
         guard let summary else { return "(no summary yet)" }
         var out = summary.overview.trimmingCharacters(in: .whitespacesAndNewlines)
+        for topic in summary.topics {
+            let time = topic.time.map { "[\(SummaryTimestamp.format($0))] " } ?? ""
+            out += "\nTopic \(time)\(topic.title): \(topic.summary)"
+            for point in topic.points {
+                let pt = point.time.map { "[\(SummaryTimestamp.format($0))] " } ?? ""
+                let label = point.label.map { "\($0): " } ?? ""
+                out += "\n- \(pt)\(label)\(point.text)"
+            }
+        }
         for section in summary.sections where !section.items.isEmpty {
             out += "\n\(section.title):"
             for item in section.items {

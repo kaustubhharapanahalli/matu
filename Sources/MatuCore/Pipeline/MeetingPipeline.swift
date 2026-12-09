@@ -418,6 +418,8 @@ public final class MeetingPipeline: Sendable {
             throw error
         }
         await contextPreparer?.release(model: settings.model, after: .zero)
+        let firstSummary = (try? store.loadSummary(id: meeting.id)) == nil
+        meeting.title = Meeting.titleAfterSummary(meeting, generated: summary.title, firstSummary: firstSummary)
         try store.saveSummary(summary, markdown: SummaryRenderer.markdown(summary, title: meeting.title),
                               id: meeting.id)
         meeting.summaryModel = summary.model

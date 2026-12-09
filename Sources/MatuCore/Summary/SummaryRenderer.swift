@@ -2,11 +2,15 @@ import Foundation
 
 /// Renders a `Summary` as the meeting's `summary.md`.
 ///
-/// Layout: `# title`, the overview, one `##` heading per section with its
-/// items as a list (`[mm:ss]` prefix when timed, `(owner: …)` when owned,
-/// `_None._` when empty), then "Your notes, filled out" with each note (◆ for
-/// a Mark) and its detail indented beneath, and a provenance line naming the
-/// model. The output is a pure function of its inputs and ends in one newline.
+/// Layout, in the order the summary page shows it: `# title`, the overview,
+/// "People" with each role, the action-item sections as task lists, "Your
+/// notes, filled out" with each note (◆ for a Mark) and its detail indented
+/// beneath, "Topics" with one `###` heading per topic, its summary and its
+/// points (the label in bold), then the remaining sections, and a provenance
+/// line naming the model. Times show as a `[mm:ss]` prefix, owners as
+/// `(owner: …)`, and an empty section as `_None._`; an empty People, notes or
+/// Topics block is left out. The output is a pure function of its inputs and
+/// ends in one newline.
 public enum SummaryRenderer {
     /// The heading of the filled-notes section.
     public static let notesHeading = "Your notes, filled out"
@@ -22,9 +26,16 @@ public enum SummaryRenderer {
         let overview = s.overview.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overview.isEmpty { blocks.append(overview) }
 
-        for section in s.sections {
+        if !s.people.isEmpty {
+            blocks.append("## People")
+            blocks.append(s.people.map(personLine).joined(separator: "\n"))
+        }
+
+        let actions = s.sections.filter { ActionItems.isActionSection($0.title) }
+        for section in actions {
             blocks.append("## \(oneLine(section.title))")
-            blocks.append(section.items.isEmpty ? "_None._" : section.items.map(itemLine).joined(separator: "\n"))
+            blocks.append(section.items.isEmpty ? "_None._" : section.items.map { "- [ ] " + itemText($0) }
+                .joined(separator: "\n"))
         }
 
         if !s.filledNotes.isEmpty {
@@ -32,17 +43,43 @@ public enum SummaryRenderer {
             blocks.append(s.filledNotes.map(noteEntry).joined(separator: "\n"))
         }
 
+        if !s.topics.isEmpty {
+            blocks.append("## Topics")
+            for topic in s.topics {
+                blocks.append("### \(timePrefix(topic.time))\(oneLine(topic.title))")
+                let summary = oneLine(topic.summary)
+                if !summary.isEmpty { blocks.append(summary) }
+                if !topic.points.isEmpty { blocks.append(topic.points.map(pointLine).joined(separator: "\n")) }
+            }
+        }
+
+        for section in s.sections where !ActionItems.isActionSection(section.title) {
+            blocks.append("## \(oneLine(section.title))")
+            blocks.append(section.items.isEmpty ? "_None._" : section.items.map { "- " + itemText($0) }
+                .joined(separator: "\n"))
+        }
+
         blocks.append("---")
         blocks.append("_Summarised by \(oneLine(s.model))._")
         return blocks.joined(separator: "\n\n") + "\n"
+    }
+
+    private static func personLine(_ p: SummaryPerson) -> String {
+        let role = oneLine(p.role)
+        return "- \(oneLine(p.name))" + (role.isEmpty ? "" : ": \(role)")
+    }
+
+    private static func pointLine(_ p: SummaryPoint) -> String {
+        let label = p.label.map(oneLine).map { "**\($0):** " } ?? ""
+        return "- \(timePrefix(p.time))\(label)\(oneLine(p.text))"
     }
 
     private static func timePrefix(_ t: Double?) -> String {
         t.map { "[\(SummaryTimestamp.format($0))] " } ?? ""
     }
 
-    private static func itemLine(_ item: SummaryItem) -> String {
-        var line = "- \(timePrefix(item.time))\(oneLine(item.text))"
+    private static func itemText(_ item: SummaryItem) -> String {
+        var line = "\(timePrefix(item.time))\(oneLine(item.text))"
         if let owner = item.owner { line += " (owner: \(oneLine(owner)))" }
         return line
     }

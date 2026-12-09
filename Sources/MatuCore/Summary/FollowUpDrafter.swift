@@ -35,6 +35,11 @@ public enum FollowUpDrafter {
             "",
             "Overview: \(summary.overview.trimmingCharacters(in: .whitespacesAndNewlines))",
         ]
+        if !summary.topics.isEmpty {
+            lines.append("")
+            lines.append("Topics discussed:")
+            for topic in summary.topics { lines.append("- \(topic.title)") }
+        }
         for section in summary.sections {
             lines.append("")
             lines.append("\(section.title):")

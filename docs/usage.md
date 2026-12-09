@@ -131,9 +131,12 @@ Open **Library** from the menu bar.
 - **Search meetings** searches titles, notes, transcripts and summaries. The
   sidebar filters show **All**, **Calls**, **In person** and **Open
   actions**, the meetings with action items not yet ticked off.
-- **Summary** shows the page the model wrote. Tick off action items, **Copy
-  as checklist**, or **Show my raw notes** to hide the model's text and see
-  only what you typed. **Summarise again** runs the summary from the saved
+- **Summary** shows the page the model wrote: an overview, who took part,
+  the action items, your notes filled out, then each topic discussed with its
+  key points and times, then the template's other sections. Tick off action
+  items, **Copy as checklist**, or **Show my raw notes** to hide the model's
+  text and see only what you typed. A meeting still called by its default
+  name takes the title the model suggests the first time it is summarised. **Summarise again** runs the summary from the saved
   transcript, for example after you change the model or tag who spoke.
 - **Transcript** shows who said what, with times. Double-click a line to play
   from there. The player bar has a scrubber, **Playback speed**, and **Which

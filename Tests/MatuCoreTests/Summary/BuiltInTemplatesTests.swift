@@ -34,9 +34,18 @@ struct BuiltInTemplatesTests {
         }
     }
 
-    @Test("General has decisions, action items, open questions and key points")
+    @Test("General has decisions, action items and open questions; key points now live in topics")
     func generalSections() {
-        #expect(BuiltInTemplates.general.sections == ["Decisions", "Action items", "Open questions", "Key points"])
+        #expect(BuiltInTemplates.general.sections == ["Decisions", "Action items", "Open questions"])
+    }
+
+    @Test("every built-in template carries its meeting description, topic guidance and a rule per section")
+    func promptFields() {
+        for t in BuiltInTemplates.all {
+            #expect(!t.about.isEmpty, "\(t.id)")
+            #expect(!t.topicGuidance.isEmpty, "\(t.id)")
+            #expect(Set(t.sectionRules.keys).isSubset(of: Set(t.sections)), "\(t.id): a rule names a missing section")
+        }
     }
 
     @Test("the 1:1 template is named for advisor syncs and matches their titles")

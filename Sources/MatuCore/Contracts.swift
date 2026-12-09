@@ -107,15 +107,49 @@ public struct SummaryTemplate: Codable, Hashable, Sendable, Identifiable {
     public var instructions: String
     /// Lower-cased words that, found in an event title, suggest this template.
     public var titleKeywords: [String]
+    /// What this kind of meeting is and what the notes are for, written into
+    /// the prompt after the type's name. Empty for a template saved before
+    /// it existed.
+    public var about: String
+    /// What one topic is for this kind of meeting, such as "Each person's
+    /// update is one topic". Empty means "each subject discussed".
+    public var topicGuidance: String
+    /// One line of guidance per section title: what belongs in it. A
+    /// section with no entry gets no line. Keyed by the title as written in
+    /// `sections`, so a renamed section loses its line rather than keeping a
+    /// stale one.
+    public var sectionRules: [String: String]
 
-    /// Creates a template. `instructions` and `titleKeywords` default to empty.
+    /// Creates a template. Everything after `sections` defaults to empty.
     public init(id: String, name: String, sections: [String],
-                instructions: String = "", titleKeywords: [String] = []) {
+                instructions: String = "", titleKeywords: [String] = [],
+                about: String = "", topicGuidance: String = "", sectionRules: [String: String] = [:]) {
         self.id = id
         self.name = name
         self.sections = sections
         self.instructions = instructions
         self.titleKeywords = titleKeywords
+        self.about = about
+        self.topicGuidance = topicGuidance
+        self.sectionRules = sectionRules
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, sections, instructions, titleKeywords, about, topicGuidance, sectionRules
+    }
+
+    /// Decodes a template; `about`, `topicGuidance` and `sectionRules` may be
+    /// absent, as in templates the user saved before Matu 0.2.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id),
+                  name: try c.decode(String.self, forKey: .name),
+                  sections: try c.decode([String].self, forKey: .sections),
+                  instructions: try c.decodeIfPresent(String.self, forKey: .instructions) ?? "",
+                  titleKeywords: try c.decodeIfPresent([String].self, forKey: .titleKeywords) ?? [],
+                  about: try c.decodeIfPresent(String.self, forKey: .about) ?? "",
+                  topicGuidance: try c.decodeIfPresent(String.self, forKey: .topicGuidance) ?? "",
+                  sectionRules: try c.decodeIfPresent([String: String].self, forKey: .sectionRules) ?? [:])
     }
 }
 
@@ -155,6 +189,58 @@ public struct SummarySection: Codable, Hashable, Sendable {
     }
 }
 
+/// One point of a topic: a full sentence with an optional bold lead-in.
+public struct SummaryPoint: Codable, Hashable, Sendable {
+    /// A lead-in of one to three words, such as "Deadline"; `nil` when none.
+    public var label: String?
+    /// The point, as one sentence.
+    public var text: String
+    /// Seconds since the start of the meeting; `nil` when not tied to a moment.
+    public var time: Double?
+
+    /// Creates a point. Only `text` is required.
+    public init(label: String? = nil, text: String, time: Double? = nil) {
+        self.label = label
+        self.text = text
+        self.time = time
+    }
+}
+
+/// One subject of the meeting: where it started, what was said, and its points.
+public struct SummaryTopic: Codable, Hashable, Sendable {
+    /// The subject, named specifically.
+    public var title: String
+    /// Seconds since the start of the meeting where the subject began.
+    public var time: Double?
+    /// What was discussed and where it ended up, as prose.
+    public var summary: String
+    /// The specific points, in order.
+    public var points: [SummaryPoint]
+
+    /// Creates a topic.
+    public init(title: String, time: Double? = nil, summary: String, points: [SummaryPoint] = []) {
+        self.title = title
+        self.time = time
+        self.summary = summary
+        self.points = points
+    }
+}
+
+/// Someone who spoke or was named as attending, with who they are as the
+/// meeting described them.
+public struct SummaryPerson: Codable, Hashable, Sendable {
+    /// The name as used in the meeting.
+    public var name: String
+    /// Role, organization or background as stated; empty when nothing was said.
+    public var role: String
+
+    /// Creates a person.
+    public init(name: String, role: String = "") {
+        self.name = name
+        self.role = role
+    }
+}
+
 /// A note the user typed, expanded with what was actually said around it.
 public struct FilledNote: Codable, Hashable, Sendable {
     /// The note as the user typed it.
@@ -174,8 +260,15 @@ public struct FilledNote: Codable, Hashable, Sendable {
 public struct Summary: Codable, Hashable, Sendable {
     /// The `SummaryTemplate.id` the summary was written with.
     public var templateID: String
-    /// The overview of the meeting, as prose.
+    /// A title naming the meeting's main subjects; empty when none was given.
+    /// Used only for a meeting that still has its placeholder title.
+    public var title: String
+    /// The opening line of the notes: who met, why, and the outcome.
     public var overview: String
+    /// Who took part, with their roles as stated.
+    public var people: [SummaryPerson]
+    /// The subjects discussed, in the order they came up.
+    public var topics: [SummaryTopic]
     /// The summary's sections, in order.
     public var sections: [SummarySection]
     /// The user's notes, each expanded from the transcript.
@@ -183,14 +276,36 @@ public struct Summary: Codable, Hashable, Sendable {
     /// Model that produced it, for provenance.
     public var model: String
 
-    /// Creates a summary.
-    public init(templateID: String, overview: String, sections: [SummarySection],
+    /// Creates a summary. `title`, `people` and `topics` default to empty.
+    public init(templateID: String, title: String = "", overview: String, people: [SummaryPerson] = [],
+                topics: [SummaryTopic] = [], sections: [SummarySection],
                 filledNotes: [FilledNote], model: String) {
         self.templateID = templateID
+        self.title = title
         self.overview = overview
+        self.people = people
+        self.topics = topics
         self.sections = sections
         self.filledNotes = filledNotes
         self.model = model
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case templateID, title, overview, people, topics, sections, filledNotes, model
+    }
+
+    /// Decodes a summary; `title`, `people` and `topics` may be absent, as in
+    /// every `summary.json` written before Matu 0.2.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(templateID: try c.decode(String.self, forKey: .templateID),
+                  title: try c.decodeIfPresent(String.self, forKey: .title) ?? "",
+                  overview: try c.decode(String.self, forKey: .overview),
+                  people: try c.decodeIfPresent([SummaryPerson].self, forKey: .people) ?? [],
+                  topics: try c.decodeIfPresent([SummaryTopic].self, forKey: .topics) ?? [],
+                  sections: try c.decode([SummarySection].self, forKey: .sections),
+                  filledNotes: try c.decode([FilledNote].self, forKey: .filledNotes),
+                  model: try c.decode(String.self, forKey: .model))
     }
 }
 

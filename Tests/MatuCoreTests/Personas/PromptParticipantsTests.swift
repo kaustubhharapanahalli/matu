@@ -19,7 +19,7 @@ struct PromptParticipantsTests {
 
     static func reply(owner: String?) -> String {
         let o = owner.map { "\"\($0)\"" } ?? "null"
-        return #"{"overview": "Short.", "sections": [{"title": "Decisions", "items": []},"#
+        return #"{"overview": "Short.", "topics": [], "sections": [{"title": "Decisions", "items": []},"#
             + #" {"title": "Action items", "items": [{"text": "Run the ablation", "time": "00:15", "owner": \#(o)}]}],"#
             + #" "filled_notes": [{"index": 0, "detail": "Sam will run it."}]}"#
     }
@@ -46,7 +46,7 @@ struct PromptParticipantsTests {
             [00:10] Priya Raman: Sam, can you add the ablation?
             [00:15] Sam Lee: Yes, I will run it tonight.
             """))
-        #expect(m[0].content.contains(#""owner": for action items, the person responsible, if it was said, written exactly as they appear under Participants; otherwise null. "Kaus" is the user."#))
+        #expect(m[0].content.contains(#""owner": for action items, the person responsible, if it was said; otherwise null. "Kaus" is the user. Use names exactly as they appear under Participants"#))
         #expect(!m[0].content.contains(#""Me" is the user"#))
     }
 
@@ -72,7 +72,7 @@ struct PromptParticipantsTests {
         let reduce = PromptBuilder.reduceMessages(template: template, notes: notes, partials: ["- [00:15] x"],
                                                   duration: 20, speakers: speakers)
         #expect(reduce[1].content.contains("Participants:\n- Priya Raman (advisor)\n- Me (the user)\n- Sam Lee"))
-        #expect(reduce[0].content.contains("written exactly as they appear under Participants"))
+        #expect(reduce[0].content.contains("Use names exactly as they appear under Participants"))
     }
 
     @Test func chunkerRefactorKeepsChunks() {
@@ -127,7 +127,7 @@ struct PromptParticipantsTests {
         let chat = ScriptedSummaryChat(Array(repeating: .text("- [00:01] note"), count: 10) + [.text(Self.reply(owner: "Priya"))])
         // Script enough map replies; the reduce reply is the last one actually used.
         let s = try await Summarizer(chat: FirstJSONChat(inner: chat), model: "m").summarize(
-            segments: long, notes: notes, template: template, duration: 60, contextTokens: 1200, attribution: attr)
+            segments: long, notes: notes, template: template, duration: 60, contextTokens: 2600, attribution: attr)
         let maps = chat.requests.filter { $0.messages[0].content.contains("taking notes on part") }
         #expect(maps.count > 1)
         #expect(maps.allSatisfy { $0.messages[1].content.contains("Priya Raman:") })

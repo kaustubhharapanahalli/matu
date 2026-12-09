@@ -10,6 +10,11 @@ public enum PageSectionKind: Hashable, Sendable {
     case section
     /// An action-item section, whose lines can be ticked.
     case actions
+    /// "People": each line's `title` is a name and its `text` the role, or empty.
+    case people
+    /// One topic: its title is the label, `intro` its summary, and each line a
+    /// point with its bold `title` lead-in.
+    case topic
 }
 
 /// One line of the page: an optional time for the left margin and its text.
@@ -47,34 +52,63 @@ public struct PageSection: Hashable, Sendable {
     public var label: String
     /// The block's lines, in order.
     public var lines: [PageLine]
+    /// Prose shown under the label before the lines: a topic's summary.
+    public var intro: String
+    /// Where the block starts in the recording, for a topic; hung in the margin.
+    public var time: Double?
 
     /// Creates a section; every parameter sets the property of the same name.
-    public init(kind: PageSectionKind, label: String, lines: [PageLine]) {
+    public init(kind: PageSectionKind, label: String, lines: [PageLine], intro: String = "", time: Double? = nil) {
         self.kind = kind
         self.label = label
         self.lines = lines
+        self.intro = intro
+        self.time = time
     }
 }
 
-/// Lays a `Summary` out as the Paper page: Overview, then "Your notes,
-/// filled out", then the template's sections in order.
+/// Lays a `Summary` out as the Paper page: the overview, People, the
+/// action-item sections (first, so the to-dos are seen at once), "Your notes,
+/// filled out", one block per topic, then the template's other sections.
 public enum SummaryPage {
     /// The heading of the filled-notes section.
     public static let notesLabel = "Your notes, filled out"
+    /// The heading of the people list.
+    public static let peopleLabel = "People"
 
     /// The page's sections.
     /// - Parameters:
     ///   - summary: The summary.
     ///   - done: Keys of ticked action items; they lower the "N open" count.
-    /// - Returns: Sections in page order. A blank overview, an empty notes
-    ///   list and an empty template section (action items included) are left
-    ///   out, so the page never shows a label over nothing.
+    /// - Returns: Sections in page order. A blank overview, an empty people or
+    ///   notes list and an empty template section (action items included) are
+    ///   left out, so the page never shows a label over nothing. A topic is
+    ///   always shown, even with no summary or points, because its title is
+    ///   itself what was discussed.
     public static func sections(_ summary: Summary, done: Set<String>) -> [PageSection] {
         var out: [PageSection] = []
         let overview = summary.overview.trimmingCharacters(in: .whitespacesAndNewlines)
         if !overview.isEmpty {
             out.append(PageSection(kind: .overview, label: "Overview", lines: [PageLine(time: nil, text: overview)]))
         }
+        if !summary.people.isEmpty {
+            out.append(PageSection(kind: .people, label: peopleLabel,
+                                   lines: summary.people.map { PageLine(time: nil, title: $0.name, text: $0.role) }))
+        }
+
+        var keys = ActionItems.items(in: summary).makeIterator()
+        for section in summary.sections where ActionItems.isActionSection(section.title) {
+            var lines: [PageLine] = []
+            for item in section.items {
+                let key = keys.next()?.key
+                lines.append(PageLine(time: item.time, text: item.text, owner: item.owner, actionKey: key))
+            }
+            if lines.isEmpty { continue }
+            let open = lines.filter { !done.contains($0.actionKey ?? "") }.count
+            let label = open == 0 ? "\(section.title) · all done" : "\(section.title) · \(open) open"
+            out.append(PageSection(kind: .actions, label: label, lines: lines))
+        }
+
         if !summary.filledNotes.isEmpty {
             out.append(PageSection(kind: .notes, label: notesLabel, lines: summary.filledNotes.map { f in
                 let typed = f.note.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -82,24 +116,16 @@ public enum SummaryPage {
                                 text: f.detail, isMark: f.note.isMark)
             }))
         }
-        var keys = ActionItems.items(in: summary).makeIterator()
-        for section in summary.sections {
-            if ActionItems.isActionSection(section.title) {
-                var lines: [PageLine] = []
-                for item in section.items {
-                    let key = keys.next()?.key
-                    lines.append(PageLine(time: item.time, text: item.text, owner: item.owner, actionKey: key))
-                }
-                if lines.isEmpty { continue }
-                let open = lines.filter { !done.contains($0.actionKey ?? "") }.count
-                let label: String
-                if open == 0 { label = "\(section.title) · all done" }
-                else { label = "\(section.title) · \(open) open" }
-                out.append(PageSection(kind: .actions, label: label, lines: lines))
-            } else if !section.items.isEmpty {
-                out.append(PageSection(kind: .section, label: section.title,
-                                       lines: section.items.map { PageLine(time: $0.time, text: $0.text, owner: $0.owner) }))
-            }
+
+        for topic in summary.topics {
+            out.append(PageSection(kind: .topic, label: topic.title,
+                                   lines: topic.points.map { PageLine(time: $0.time, title: $0.label, text: $0.text) },
+                                   intro: topic.summary, time: topic.time))
+        }
+
+        for section in summary.sections where !ActionItems.isActionSection(section.title) && !section.items.isEmpty {
+            out.append(PageSection(kind: .section, label: section.title,
+                                   lines: section.items.map { PageLine(time: $0.time, text: $0.text, owner: $0.owner) }))
         }
         return out
     }

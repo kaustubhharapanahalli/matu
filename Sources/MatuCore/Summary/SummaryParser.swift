@@ -5,12 +5,17 @@ import Foundation
 /// Tolerated, because local models do these often and the meaning is intact:
 /// a `<think>…</think>` block, ```` ```json ```` fences, prose before or after
 /// the object, section titles differing only in case or surrounding spaces,
-/// sections out of order, blank owners, and notes left out of `filled_notes`.
+/// sections out of order, blank owners and labels, notes left out of
+/// `filled_notes`, a missing `title` or `people`, and topic points written as
+/// plain strings. Two slips are repaired before decoding: a time whose closing
+/// quote is missing (`"time": "03:47, …`), and stray characters after the
+/// object, such as an extra closing brace.
 ///
 /// Refused with a `SummaryError`, because each would save a summary that is
 /// wrong in a way the user cannot see: no JSON object, the wrong shape, a
 /// missing, unknown or repeated section, a malformed time, a time outside the
-/// meeting, and a `filled_notes` index that is out of range or repeated.
+/// meeting, a missing `topics` list, and a `filled_notes` index that is out of
+/// range or repeated.
 public enum SummaryParser {
     /// Parses and validates one model answer.
     ///
@@ -55,8 +60,22 @@ public enum SummaryParser {
         }
         let filled = notes.enumerated().map { i, note in FilledNote(note: note, detail: details[i] ?? "") }
 
-        return Summary(templateID: template.id,
-                       overview: payload.overview.trimmingCharacters(in: .whitespacesAndNewlines),
+        let topics = try payload.topics.map { t in
+            SummaryTopic(title: trim(t.title), time: try seconds(t.time, duration: duration),
+                         summary: trim(t.summary ?? ""),
+                         points: try (t.points ?? []).map { p in
+                             let label = trim(p.label ?? "")
+                             return SummaryPoint(label: label.isEmpty ? nil : label, text: trim(p.text),
+                                                 time: try seconds(p.time, duration: duration))
+                         })
+        }
+        let people = (payload.people ?? []).compactMap { p -> SummaryPerson? in
+            let name = trim(p.name)
+            return name.isEmpty ? nil : SummaryPerson(name: name, role: trim(p.role ?? ""))
+        }
+
+        return Summary(templateID: template.id, title: trim(payload.title ?? ""),
+                       overview: trim(payload.overview), people: people, topics: topics,
                        sections: sections, filledNotes: filled, model: model)
     }
 
@@ -85,7 +104,39 @@ public enum SummaryParser {
             }
         }
         guard let first = s.firstIndex(of: "{"), let last = s.lastIndex(of: "}"), first < last else { return nil }
-        return String(s[first...last])
+        return String(s[first...(balancedEnd(s, from: first) ?? last)])
+    }
+
+    /// The index of the `}` that closes the object opening at `start`,
+    /// skipping braces inside strings; `nil` when it never closes (a cut-off
+    /// answer), so the caller falls back to the last `}` and the decoder
+    /// reports the real problem.
+    static func balancedEnd(_ s: String, from start: String.Index) -> String.Index? {
+        var depth = 0, inString = false, escaped = false
+        var i = start
+        while i < s.endIndex {
+            let c = s[i]
+            if inString {
+                if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { inString = false }
+            } else if c == "\"" {
+                inString = true
+            } else if c == "{" {
+                depth += 1
+            } else if c == "}" {
+                depth -= 1
+                if depth == 0 { return i }
+            }
+            i = s.index(after: i)
+        }
+        return nil
+    }
+
+    /// Adds the closing quote to a time value that lost it, as in
+    /// `"time": "03:47, "owner": …` or `"time": "03:47}`. Only a value that is
+    /// exactly a time and is followed by `,`, `}` or `]` is touched.
+    static func repairTimeQuotes(_ json: String) -> String {
+        json.replacingOccurrences(of: #"("time"\s*:\s*"\d{1,2}:\d{2}(?::\d{2})?)(?=\s*[,}\]])"#,
+                                  with: "$1\"", options: .regularExpression)
     }
 
     private struct Payload: Decodable {
@@ -102,7 +153,39 @@ public enum SummaryParser {
             var index: Int
             var detail: String
         }
+        struct Person: Decodable {
+            var name: String
+            var role: String?
+        }
+        struct Topic: Decodable {
+            var title: String
+            var time: String?
+            var summary: String?
+            var points: [Point]?
+        }
+        /// A point as an object, or as a plain string (a slip some models make).
+        struct Point: Decodable {
+            var label: String?
+            var text: String
+            var time: String?
+
+            private enum Keys: String, CodingKey { case label, text, time }
+
+            init(from decoder: Decoder) throws {
+                if let text = try? decoder.singleValueContainer().decode(String.self) {
+                    self.text = text
+                    return
+                }
+                let c = try decoder.container(keyedBy: Keys.self)
+                label = try c.decodeIfPresent(String.self, forKey: .label)
+                text = try c.decode(String.self, forKey: .text)
+                time = try c.decodeIfPresent(String.self, forKey: .time)
+            }
+        }
+        var title: String?
         var overview: String
+        var people: [Person]?
+        var topics: [Topic]
         var sections: [Section]
         var filled_notes: [Filled]?
     }
@@ -110,7 +193,7 @@ public enum SummaryParser {
     private static func decode(_ raw: String) throws -> Payload {
         guard let object = extractObject(raw) else { throw SummaryError.invalidJSON("no JSON object found") }
         do {
-            return try JSONDecoder().decode(Payload.self, from: Data(object.utf8))
+            return try JSONDecoder().decode(Payload.self, from: Data(repairTimeQuotes(object).utf8))
         } catch let error as DecodingError {
             throw SummaryError.invalidJSON(describe(error))
         } catch {
@@ -132,15 +215,19 @@ public enum SummaryParser {
         }
     }
 
+    private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// A validated time in seconds, or `nil` for no time.
+    private static func seconds(_ text: String?, duration: Double) throws -> Double? {
+        guard let text else { return nil }
+        guard let t = SummaryTimestamp.parse(text) else { throw SummaryError.invalidTime(text) }
+        guard t >= 0, t <= duration else { throw SummaryError.timeOutOfRange(text, duration: duration) }
+        return t
+    }
+
     private static func item(_ item: Payload.Item, duration: Double) throws -> SummaryItem {
-        var seconds: Double?
-        if let text = item.time {
-            guard let t = SummaryTimestamp.parse(text) else { throw SummaryError.invalidTime(text) }
-            guard t >= 0, t <= duration else { throw SummaryError.timeOutOfRange(text, duration: duration) }
-            seconds = t
-        }
-        let owner = item.owner?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return SummaryItem(text: item.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                           time: seconds, owner: (owner?.isEmpty ?? true) ? nil : owner)
+        let owner = item.owner.map(trim)
+        return SummaryItem(text: trim(item.text), time: try seconds(item.time, duration: duration),
+                           owner: (owner?.isEmpty ?? true) ? nil : owner)
     }
 }

@@ -29,7 +29,7 @@ struct SummarizationFunctionalTests {
     func multiChunkEndToEnd() async throws {
         let segments = try SummaryFixtures.transcript()
         let notes = try SummaryFixtures.notes()
-        let context = 1000
+        let context = 2600
         let budget = Summarizer.transcriptBudget(contextTokens: context, template: template,
                                                  notes: notes, duration: SummaryFixtures.duration)
         let n = TranscriptChunker.chunks(segments, maxTokens: budget, overlapSegments: Summarizer.overlapSegments).count

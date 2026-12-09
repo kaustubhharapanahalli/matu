@@ -507,3 +507,57 @@ struct MeetingPipelineMaintenanceTests {
         #expect(throws: StoreError.notFound(id: "missing")) { try store.deleteAudio(id: "missing") }
     }
 }
+/// the heading of summary.md, only where `Meeting.titleAfterSummary` allows.
+@Suite("Pipeline: generated title")
+struct PipelineTitleTests {
+    static let generated = "Baselines, spectral gating and the workshop deadline"
+
+    func run(title: String, calendar: String? = nil) async throws -> (Meeting, String) {
+        let root = try TempRoot()
+        let chat = PipelineFakeChat([.text(try PipelineFixtures.modelResponse())])
+        let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: chat)
+        var m = PipelineFixtures.meeting()
+        m.title = title
+        m.calendarEventID = calendar
+        try PipelineFixtures.create(m, in: p.store)
+        try await p.process(id: m.id, settings: PipelineFixtures.settings)
+        return (try p.store.load(id: m.id), try PipelineFixtures.text(.summaryMarkdown, m.id, p.store))
+    }
+
+    @Test("A call still titled \"Zoom call\" takes the summary's title, in the meeting and in summary.md")
+    func placeholderRenamed() async throws {
+        let (m, md) = try await run(title: "Zoom call")
+        #expect(m.status == .ready)
+        #expect(m.title == Self.generated)
+        #expect(md.hasPrefix("# \(Self.generated)\n"))
+    }
+
+    @Test("Guard: a title the user gave is kept")
+    func userTitleKept() async throws {
+        let (m, md) = try await run(title: "Advisor sync")
+        #expect(m.title == "Advisor sync")
+        #expect(md.hasPrefix("# Advisor sync\n"))
+    }
+
+    @Test("Guard: a calendar meeting keeps its title")
+    func calendarKept() async throws {
+        let (m, _) = try await run(title: "Call", calendar: "event-1")
+        #expect(m.title == "Call")
+    }
+
+    @Test("Guard: Summarise again does not rename a meeting that already had a summary")
+    func againKeeps() async throws {
+        let root = try TempRoot()
+        let chat = PipelineFakeChat([.text(try PipelineFixtures.modelResponse()), .text(try PipelineFixtures.modelResponse())])
+        let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: chat)
+        var m = PipelineFixtures.meeting()
+        m.title = "Call"
+        try PipelineFixtures.create(m, in: p.store)
+        try await p.process(id: m.id, settings: PipelineFixtures.settings)
+        var renamed = try p.store.load(id: m.id)
+        renamed.title = "Zoom call"          // reads like a placeholder, but a summary exists
+        try p.store.save(renamed)
+        let again = try await p.summarizeAgain(id: m.id, settings: PipelineFixtures.settings)
+        #expect(again.title == "Zoom call")
+    }
+}

@@ -8,6 +8,14 @@ struct SummaryRendererTests {
     let summary = Summary(
         templateID: "t",
         overview: "Planned the reruns.",
+        people: [SummaryPerson(name: "Priya", role: "Advisor"), SummaryPerson(name: "Me")],
+        topics: [
+            SummaryTopic(title: "Seed count", time: 124, summary: "One seed is\nnot enough.", points: [
+                SummaryPoint(label: "Decision", text: "Use five seeds.", time: 159),
+                SummaryPoint(text: "Report the standard deviation."),
+            ]),
+            SummaryTopic(title: "Logistics", summary: ""),
+        ],
         sections: [
             SummarySection(title: "Decisions", items: [SummaryItem(text: "Use five seeds", time: 159)]),
             SummarySection(title: "Action items", items: [
@@ -23,25 +31,22 @@ struct SummaryRendererTests {
         ],
         model: "m1")
 
-    @Test("renders title, overview, timed and owned items, empty sections, filled notes and provenance")
+    @Test("renders title, overview, people, action items first, notes, topics, other sections and provenance")
     func full() {
         #expect(SummaryRenderer.markdown(summary, title: "Advisor sync") == """
             # Advisor sync
 
             Planned the reruns.
 
-            ## Decisions
+            ## People
 
-            - [02:39] Use five seeds
+            - Priya: Advisor
+            - Me
 
             ## Action items
 
-            - [1:02:05] Send the method draft (owner: Me)
-            - Ask Priya to review (owner: Advisor)
-
-            ## Open questions
-
-            _None._
+            - [ ] [1:02:05] Send the method draft (owner: Me)
+            - [ ] Ask Priya to review (owner: Advisor)
 
             ## Your notes, filled out
 
@@ -53,11 +58,37 @@ struct SummaryRendererTests {
               Line one.
               Line two.
 
+            ## Topics
+
+            ### [02:04] Seed count
+
+            One seed is not enough.
+
+            - [02:39] **Decision:** Use five seeds.
+            - Report the standard deviation.
+
+            ### Logistics
+
+            ## Decisions
+
+            - [02:39] Use five seeds
+
+            ## Open questions
+
+            _None._
+
             ---
 
             _Summarised by m1._
 
             """)
+    }
+
+    @Test("an empty action-item section still shows, as None")
+    func emptyActions() {
+        let s = Summary(templateID: "t", overview: "", sections: [SummarySection(title: "Action items", items: [])],
+                        filledNotes: [], model: "m1")
+        #expect(SummaryRenderer.markdown(s, title: "T") == "# T\n\n## Action items\n\n_None._\n\n---\n\n_Summarised by m1._\n")
     }
 
     @Test("the notes section is left out when there are no notes, and an empty overview is skipped")

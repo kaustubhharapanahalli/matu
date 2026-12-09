@@ -10,32 +10,59 @@ struct SummaryPageTests {
                                 model: "fixture-model")
     }
 
-    @Test("Functional: the fixture summary becomes Overview, notes, then the template's sections")
+    @Test("Functional: the fixture summary becomes Overview, People, Action items, notes, topics, then the other sections")
     func fixture() throws {
         let page = SummaryPage.sections(try Self.fixtureSummary(), done: [])
-        #expect(page.map(\.label) == ["Overview", "Your notes, filled out", "Progress since last time",
-                                      "Feedback and advice", "Decisions", "Action items · 4 open", "Open questions"])
-        #expect(page.map(\.kind) == [.overview, .notes, .section, .section, .section, .actions, .section])
+        #expect(page.map(\.label) == ["Overview", "People", "Action items · 4 open", "Your notes, filled out",
+                                      "DCRNN gap on the baseline runs", "Spectral gating block and seed count",
+                                      "Logistics", "Progress since last time", "Feedback and advice", "Decisions",
+                                      "Open questions"])
+        #expect(page.map(\.kind) == [.overview, .people, .actions, .notes, .topic, .topic, .topic,
+                                     .section, .section, .section, .section])
         #expect(page[0].lines.count == 1 && page[0].lines[0].time == nil)
         #expect(page[0].lines[0].text.hasPrefix("The user reported baseline results"))
-        let notes = page[1].lines
-        #expect(notes.map(\.time) == [126, 216])
-        #expect(notes.map(\.title) == ["how many seeds?", "Mark"])
-        #expect(notes.map(\.isMark) == [false, true])
-        #expect(notes[0].text.hasPrefix("Only one seed had been run."))
-        let actions = page[5].lines
+        #expect(page[1].lines.map(\.title) == ["Me", "Advisor"])
+        #expect(page[1].lines.map(\.text) == ["PhD student", ""])
+        let actions = page[2].lines
         #expect(actions.count == 4)
         #expect(actions.allSatisfy { $0.actionKey != nil })
         #expect(actions.map(\.owner) == ["Me", "Me", "Me", "Advisor"])
         #expect(actions.map { SummaryPage.marginLabel($0.time) } == ["01:05", "02:32", "03:47", "03:59"])
+        let notes = page[3].lines
+        #expect(notes.map(\.time) == [126, 216])
+        #expect(notes.map(\.title) == ["how many seeds?", "Mark"])
+        #expect(notes.map(\.isMark) == [false, true])
+        #expect(notes[0].text.hasPrefix("Only one seed had been run."))
+        let topic = page[5]
+        #expect(SummaryPage.marginLabel(topic.time) == "01:50")
+        #expect(topic.intro.hasPrefix("The new block gives about 1% lower MAE"))
+        #expect(topic.lines.map(\.title) == [nil, "Decision"])
+        #expect(topic.lines.map { SummaryPage.marginLabel($0.time) } == ["", "02:39"])
     }
 
     @Test("Ticked action items lower the open count; all ticked says all done")
     func openCount() throws {
         let s = try Self.fixtureSummary()
         let keys = ActionItems.items(in: s).map(\.key)
-        #expect(SummaryPage.sections(s, done: [keys[0]])[5].label == "Action items · 3 open")
-        #expect(SummaryPage.sections(s, done: Set(keys))[5].label == "Action items · all done")
+        #expect(SummaryPage.sections(s, done: [keys[0]])[2].label == "Action items · 3 open")
+        #expect(SummaryPage.sections(s, done: Set(keys))[2].label == "Action items · all done")
+    }
+
+    @Test("A topic with no summary or points is still shown; no people means no People block")
+    func emptyTopic() {
+        let s = Summary(templateID: "g", overview: "", topics: [SummaryTopic(title: "Logistics", summary: "")],
+                        sections: [], filledNotes: [], model: "m")
+        let page = SummaryPage.sections(s, done: [])
+        #expect(page.map(\.kind) == [.topic])
+        #expect(page[0].label == "Logistics" && page[0].lines.isEmpty && page[0].intro.isEmpty)
+    }
+
+    @Test("A summary written before topics existed shows its sections as before")
+    func oldSummary() {
+        let s = Summary(templateID: "g", overview: "o",
+                        sections: [SummarySection(title: "Key points", items: [SummaryItem(text: "k")])],
+                        filledNotes: [], model: "m")
+        #expect(SummaryPage.sections(s, done: []).map(\.label) == ["Overview", "Key points"])
     }
 
     @Test("Guard: a blank overview is left out rather than shown empty")

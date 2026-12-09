@@ -153,4 +153,33 @@ public struct Meeting: Codable, Identifiable, Hashable, Sendable {
         f.timeStyle = .short
         return "\(mode == .call ? "Call" : "Meeting") — \(f.string(from: date))"
     }
+
+    /// Whether `title` is one Matu gave by itself rather than the user or the
+    /// calendar: "Meeting", "Call", "<App> call" (one capitalised app name
+    /// before " call"), or `defaultTitle(for:mode:)`'s "Meeting — …" / "Call — …".
+    static func isPlaceholderTitle(_ title: String) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t == "Meeting" || t == "Call" || t.hasPrefix("Meeting — ") || t.hasPrefix("Call — ") { return true }
+        guard t.hasSuffix(" call") else { return false }
+        let app = t.dropLast(" call".count).split(separator: " ")
+        return !app.isEmpty && app.count <= 3 && app.allSatisfy { $0.first?.isUppercase == true }
+    }
+
+    /// The title a meeting should have once a summary is saved.
+    ///
+    /// The model's title replaces only a placeholder (see `isPlaceholderTitle`),
+    /// only on the meeting's first summary, and never for a calendar meeting.
+    /// Why: "Summarise again" must not undo a title the user typed after the
+    /// first summary, and a calendar title is the one attendees recognise.
+    /// - Parameters:
+    ///   - meeting: The meeting as it is now.
+    ///   - generated: The summary's `title`; blank keeps the current title.
+    ///   - firstSummary: True when the meeting had no saved summary before.
+    /// - Returns: The title to keep.
+    public static func titleAfterSummary(_ meeting: Meeting, generated: String, firstSummary: Bool) -> String {
+        let g = generated.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard firstSummary, meeting.calendarEventID == nil, !g.isEmpty,
+              isPlaceholderTitle(meeting.title) else { return meeting.title }
+        return g
+    }
 }
