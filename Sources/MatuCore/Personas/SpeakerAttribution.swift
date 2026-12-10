@@ -23,11 +23,13 @@ public struct Participant: Hashable, Sendable {
 /// The name of a line is, in order of precedence:
 /// 1. the persona tagged on that line;
 /// 2. the persona tagged on its track;
-/// 3. a name given to the track without personas (a rename, or the single
+/// 3. the person present whose voice the line has (``RosterMatcher``),
+///    passed in as `voicePersonas`;
+/// 4. a name given to the track without personas (a rename, or the single
 ///    calendar attendee of a call), passed in as `baseNames`;
-/// 4. on other tracks, the line's voice ("Voice 2"), passed in as
+/// 5. on other tracks, the line's voice ("Voice 2"), passed in as
 ///    `voiceNames`; on the `me` track, the user persona's name;
-/// 5. the track label (Others, Room).
+/// 6. the track label (Others, Room).
 ///
 /// A tag that cannot be used (an unknown persona, or a line tag made on an
 /// earlier transcript) is skipped and listed in ``problems``, so a view can
@@ -38,7 +40,8 @@ public struct SpeakerAttribution: Hashable, Sendable {
     public let names: [String]
     /// One persona id per segment; `nil` where no persona applies.
     public let personaIDs: [String?]
-    /// Everyone who spoke a non-blank line, in order of first line.
+    /// Everyone who spoke a non-blank line, in order of first line, then
+    /// the people present who did not speak.
     public let participants: [Participant]
     /// Tags that were skipped, in a fixed order: tracks, then lines.
     public let problems: [PersonaError]
@@ -54,8 +57,13 @@ public struct SpeakerAttribution: Hashable, Sendable {
     ///     `TranscriptPresentation.speakerNames`. A value equal to the track's
     ///     label counts as no name.
     ///   - voiceNames: "Voice N" per line index, from ``LineVoices/names``.
+    ///   - voicePersonas: The person present on each line, by line index,
+    ///     from ``RosterMatcher/lines(of:transcript:voices:book:)``.
+    ///   - present: The people the user said were there; those who never
+    ///     spoke are still listed as participants.
     public init(transcript: [TranscriptSegment], assignments: SpeakerAssignments?, book: PersonaBook,
-                baseNames: [Speaker: String], voiceNames: [Int: String] = [:]) {
+                baseNames: [Speaker: String], voiceNames: [Int: String] = [:],
+                voicePersonas: [Int: Persona] = [:], present: [Persona] = []) {
         let a = assignments ?? SpeakerAssignments()
         var problems: [PersonaError] = []
         var unknown = Set<String>()
@@ -86,7 +94,7 @@ public struct SpeakerAttribution: Hashable, Sendable {
                 $0.isEmpty || $0 == seg.speaker.label ? nil : $0
             }
             let name: String, id: String?, role: String?
-            if let p = linePersona[i] ?? trackPersona[seg.speaker] {
+            if let p = linePersona[i] ?? trackPersona[seg.speaker] ?? voicePersonas[i] {
                 (name, id, role) = (p.name, p.id, p.role)
             } else if seg.speaker == .me {
                 (name, id, role) = (base ?? book.me.name, Persona.meID, book.me.role)
@@ -100,11 +108,33 @@ public struct SpeakerAttribution: Hashable, Sendable {
                 participants.append(Participant(name: name, role: role, personaID: id))
             }
         }
+        for p in present where seen.insert(p.id).inserted {
+            participants.append(Participant(name: p.name, role: p.role, personaID: p.id))
+        }
         self.names = names
         self.personaIDs = ids
         self.participants = participants
         self.problems = problems
-        self.isTrivial = a.isEmpty && voiceNames.isEmpty && book.me.name == Persona.defaultMeName && book.me.role == nil
+        self.isTrivial = a.isEmpty && voiceNames.isEmpty && voicePersonas.isEmpty && present.isEmpty
+            && book.me.name == Persona.defaultMeName && book.me.role == nil
+    }
+
+    /// The attribution of a saved meeting: its tags, its voices and the
+    /// people the user said were there. Every view, the pipeline and the MCP
+    /// server use this, so they all name lines the same way.
+    /// - Parameters:
+    ///   - meeting: The meeting.
+    ///   - transcript: Its segments.
+    ///   - assignments: Its speaker tags, if any.
+    ///   - book: All personas.
+    ///   - voices: Its `voices.json`, if any.
+    public init(meeting: Meeting, transcript: [TranscriptSegment], assignments: SpeakerAssignments?,
+                book: PersonaBook, voices: MeetingVoices?) {
+        self.init(transcript: transcript, assignments: assignments, book: book,
+                  baseNames: MeetingTranscript.baseNames(meeting),
+                  voiceNames: LineVoices(transcript: transcript, voices: voices).names,
+                  voicePersonas: RosterMatcher.lines(of: meeting, transcript: transcript, voices: voices, book: book),
+                  present: Roster.people(of: meeting, in: book))
     }
 
     /// Fails on the first skipped tag.
@@ -138,9 +168,8 @@ public enum MeetingTranscript {
     ///   untagged, undiarised meeting while the user persona is called "Me".
     public static func markdown(meeting: Meeting, transcript: [TranscriptSegment], assignments: SpeakerAssignments?,
                                 book: PersonaBook, voices: MeetingVoices? = nil, timeZone: TimeZone) -> String {
-        let attr = SpeakerAttribution(transcript: transcript, assignments: assignments, book: book,
-                                      baseNames: baseNames(meeting),
-                                      voiceNames: LineVoices(transcript: transcript, voices: voices).names)
+        let attr = SpeakerAttribution(meeting: meeting, transcript: transcript, assignments: assignments,
+                                      book: book, voices: voices)
         return TranscriptRenderer.markdown(title: meeting.title, date: meeting.createdAt, segments: transcript,
                                            lineNames: attr.names, timeZone: timeZone)
     }

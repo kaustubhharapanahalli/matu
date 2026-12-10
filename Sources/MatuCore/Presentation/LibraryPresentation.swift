@@ -144,6 +144,7 @@ public struct StatusBadge: Hashable, Sendable {
         switch meeting.status {
         case .recording: return StatusBadge(text: "Recording…", tone: .recording)
         case .transcribing: return StatusBadge(text: "Transcribing…", tone: .progress)
+        case .waitingToSummarize: return StatusBadge(text: "Waiting to summarise", tone: .neutral)
         case .summarizing: return StatusBadge(text: "Summarising…", tone: .progress)
         case .ready: return StatusBadge(text: "Ready", tone: .success)
         case .failed:
@@ -255,6 +256,26 @@ public enum MeetingHeaderText {
         }
         if let templateName { parts.append("\(templateName) template") }
         if let model = meeting.summaryModel, !model.isEmpty { parts.append("summarised by \(model)") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The quiet line under the title on the meeting page.
+    ///
+    /// Why it is shorter than ``line(_:templateName:timeZone:)``: the people
+    /// have their own panel below it and the model name sits in the
+    /// Summarise again menu, so neither is repeated here.
+    /// - Parameters:
+    ///   - meeting: The meeting.
+    ///   - templateName: Display name of its template; blank is left out.
+    ///   - timeZone: Zone for the date.
+    /// - Returns: For example `"30 Nov 2026, 14:00 · 48 min · Online call · General"`.
+    public static func pageLine(_ meeting: Meeting, templateName: String?, timeZone: TimeZone) -> String {
+        var parts = [TimeDisplay.dateTime(meeting.createdAt, timeZone: timeZone)]
+        if meeting.status == .ready || meeting.duration > 0 {
+            parts.append(TimeDisplay.minutes(meeting.duration))
+        }
+        parts.append(meeting.mode.label)
+        if let t = templateName?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { parts.append(t) }
         return parts.joined(separator: " · ")
     }
 }

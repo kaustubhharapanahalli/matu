@@ -85,3 +85,21 @@ public enum ActionItems {
         s.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
     }
 }
+
+/// Whether an action item's owner is someone Matu knows was there.
+///
+/// Why: the summary model names owners from what it heard, and on a shared
+/// call track it can guess wrong. The page draws a confirmed owner as a
+/// solid chip and any other as a dashed one, so a guess is not read as fact.
+public enum ActionItemOwner {
+    /// - Parameters:
+    ///   - owner: The owner the summary gave.
+    ///   - present: Names of the people ticked as present.
+    /// - Returns: `true` when the owner matches a present name, ignoring case
+    ///   and surrounding spaces; `false` for a blank owner.
+    public static func isConfirmed(_ owner: String, present: [String]) -> Bool {
+        let key = PersonaBook.nameKey(owner)
+        guard !key.isEmpty else { return false }
+        return present.contains { PersonaBook.nameKey($0) == key }
+    }
+}

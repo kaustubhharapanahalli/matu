@@ -65,4 +65,30 @@ struct OllamaFunctionalTests {
         #expect(!text.isEmpty)
         #expect(!text.contains("<think>"))
     }
+
+    @Test("Live: downloading a model Ollama already has finishes, and the model is listed",
+          .enabled(if: live, "needs Ollama at localhost:11434 with gemma4:12b; set MATU_LIVE=1"))
+    func liveDownloadInstalled() async throws {
+        let last = try await OllamaModelDownloader(baseURL: Self.ollama).download("gemma4:12b") { _ in }
+        #expect(last.isFinished)
+        guard case .reachable(let models) = await ModelServerProbe.probe(Self.ollama) else {
+            Issue.record("Ollama not reachable after the download"); return
+        }
+        #expect(OllamaLibrary.installedName(of: "gemma4:12b", in: models) == "gemma4:12b")
+    }
+
+    @Test("Live: a tag Ollama's library does not have is refused with Ollama's reason",
+          .enabled(if: live, "needs Ollama at localhost:11434 and internet access; set MATU_LIVE=1"))
+    func liveDownloadMissing() async {
+        do {
+            try await OllamaModelDownloader(baseURL: Self.ollama).download("gemma4:no-such-tag-matu") { _ in }
+            Issue.record("a missing tag was reported as downloaded")
+        } catch let ModelDownloadError.refused(model, reason) {
+            print("live refusal:", reason)
+            #expect(model == "gemma4:no-such-tag-matu")
+            #expect(!reason.isEmpty)
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+    }
 }

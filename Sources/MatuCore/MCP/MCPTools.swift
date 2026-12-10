@@ -306,13 +306,11 @@ enum MatuTools {
     static func speakers(of meeting: Meeting, _ ctx: MCPToolContext) -> Speakers {
         do {
             guard let transcript = try ctx.store.loadTranscript(id: meeting.id) else { return .untagged }
-            let attribution = SpeakerAttribution(transcript: transcript,
+            let attribution = SpeakerAttribution(meeting: meeting, transcript: transcript,
                                                  assignments: try ctx.store.loadSpeakerAssignments(id: meeting.id),
                                                  book: try PersonaStore(root: ctx.store.root).load(),
-                                                 baseNames: MeetingTranscript.baseNames(meeting),
                                                  // An unreadable voices.json only costs the voice names.
-                                                 voiceNames: LineVoices(transcript: transcript,
-                                                                        voices: try? ctx.store.loadVoices(id: meeting.id)).names)
+                                                 voices: try? ctx.store.loadVoices(id: meeting.id))
             return attribution.isTrivial ? .untagged : .tagged(attribution)
         } catch let e as PersonaError {
             return .problem(e.description)

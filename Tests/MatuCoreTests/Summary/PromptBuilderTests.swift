@@ -39,6 +39,8 @@ struct PromptBuilderTests {
         for title in template.sections { #expect(system.contains("\"\(title)\"")) }
         #expect(system.contains("between 00:00 and 05:00"))
         #expect(system.contains(template.instructions))
+        // A long example title gave 15-word titles on real meetings.
+        #expect(system.contains("at most eight words"))
         let user = msgs[1].content
         #expect(user.contains("[00:08] Me: Sure. I finished the baseline runs"))
         #expect(user.contains("0. [02:06] how many seeds?"))

@@ -409,14 +409,36 @@ public protocol ModelContextPreparing: Sendable {
     func release(model: String, after idle: Duration) async
 }
 
+/// Port: how much memory loading a model would take, so a summary can wait
+/// until it fits rather than push the user's apps into swap.
+public protocol ModelMemoryEstimating: Sendable {
+    /// Bytes loading `model` would add now: 0 when it is already loaded,
+    /// `nil` when the server cannot say. `nil` never holds a summary back.
+    func memoryNeeded(model: String) async -> UInt64?
+}
+
 // MARK: - Speech-to-text
 
 /// Port: on-device transcription of one audio file.
 public protocol SpeechTranscribing: Sendable {
     /// Transcribes `file`, labelling every segment with `speaker`.
     /// Segment times are seconds from the start of the file.
+    /// - Parameters:
+    ///   - file: One recorded track.
+    ///   - speaker: The label for every segment.
+    ///   - locale: The meeting's language.
+    ///   - splitAt: Times, in seconds, where the voice model heard the
+    ///     speaker change; no segment spans one when word timings allow.
     /// - Throws: `TranscriptionError`.
-    func transcribe(file: URL, speaker: Speaker, locale: Locale) async throws -> [TranscriptSegment]
+    func transcribe(file: URL, speaker: Speaker, locale: Locale, splitAt: [Double]) async throws
+        -> [TranscriptSegment]
+}
+
+extension SpeechTranscribing {
+    /// Transcribes `file` with no known speaker changes.
+    public func transcribe(file: URL, speaker: Speaker, locale: Locale) async throws -> [TranscriptSegment] {
+        try await transcribe(file: file, speaker: speaker, locale: locale, splitAt: [])
+    }
 }
 
 /// Errors from a `SpeechTranscribing`.

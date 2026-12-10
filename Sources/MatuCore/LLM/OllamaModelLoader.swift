@@ -29,7 +29,7 @@ import Foundation
 /// let loader = OllamaModelLoader(baseURL: URL(string: "http://localhost:11434/v1")!)
 /// let context = try await loader.prepare(model: "gemma4:26b-a4b-32k", contextTokens: 32_000)
 /// ```
-public actor OllamaModelLoader: ModelContextPreparing {
+public actor OllamaModelLoader: ModelContextPreparing, ModelMemoryEstimating {
     /// The chat address, ending in `/v1`, as in Settings.
     public nonisolated let baseURL: URL
     private let root: URL
@@ -44,6 +44,9 @@ public actor OllamaModelLoader: ModelContextPreparing {
     private var owned: Set<String> = []
     /// Unloads waiting out their idle period, per model.
     private var pending: [String: Task<Void, Never>] = [:]
+    /// Bytes each model took when this loader last saw it loaded (`/api/ps`
+    /// `size`), which includes its context and so beats the file size.
+    private var loadedSize: [String: UInt64] = [:]
 
     /// - Parameters:
     ///   - baseURL: The chat address ending in `/v1`; a trailing slash is accepted.
@@ -99,6 +102,26 @@ public actor OllamaModelLoader: ModelContextPreparing {
         }
     }
 
+    /// Bytes of memory loading `model` would take now; see
+    /// ``ModelMemoryEstimating/memoryNeeded(model:)``.
+    ///
+    /// 0 when the model is already running; else the size it had when this
+    /// loader last saw it loaded; else its file size from `/api/tags`, a
+    /// lower bound (Gemma 4 26B: 16.8 GB on disk, 17.4 GB loaded at a 32,000
+    /// context on 2026-12-09). `nil` when Ollama cannot be asked or does not
+    /// have the model.
+    public func memoryNeeded(model: String) async -> UInt64? {
+        guard let running = try? await runningModels() else { return nil }
+        if let entry = Self.find(model, in: running) {
+            if let size = entry.size { loadedSize[model] = size }
+            return 0
+        }
+        if let seen = loadedSize[model] { return seen }
+        guard let data = try? await get("api/tags"),
+              let list = try? JSONDecoder().decode(ModelList.self, from: data) else { return nil }
+        return Self.find(model, in: list.models)?.size
+    }
+
     /// Waits for every unload still in its idle period. For tests.
     func settle() async {
         for task in pending.values { await task.value }
@@ -149,13 +172,25 @@ public actor OllamaModelLoader: ModelContextPreparing {
     // MARK: - Requests
 
     /// The context `model` is running with, or `nil` when it is not running.
+    /// Also notes the model's loaded size for ``memoryNeeded(model:)``.
     private func runningContext(_ model: String) async throws -> Int? {
+        guard let entry = Self.find(model, in: try await runningModels()) else { return nil }
+        if let size = entry.size { loadedSize[model] = size }
+        return entry.contextLength
+    }
+
+    private func runningModels() async throws -> [Entry] {
         let data = try await get("api/ps")
         guard let list = try? JSONDecoder().decode(ModelList.self, from: data) else {
             throw ChatModelError.badResponse("api/ps: " + String(String(decoding: data, as: UTF8.self).prefix(200)))
         }
+        return list.models
+    }
+
+    /// A name without a tag matches `name:latest`, as in Ollama.
+    private static func find(_ model: String, in entries: [Entry]) -> Entry? {
         let names = model.contains(":") ? [model] : [model, model + ":latest"]
-        return list.models.first { names.contains($0.name) || names.contains($0.model ?? "") }?.contextLength
+        return entries.first { names.contains($0.name) || names.contains($0.model ?? "") }
     }
 
     private func installed() async throws -> [String] {
@@ -218,8 +253,10 @@ public actor OllamaModelLoader: ModelContextPreparing {
         let name: String
         let model: String?
         let contextLength: Int?
+        /// Bytes: the file in `/api/tags`, the loaded model in `/api/ps`.
+        let size: UInt64?
         enum CodingKeys: String, CodingKey {
-            case name, model
+            case name, model, size
             case contextLength = "context_length"
         }
     }

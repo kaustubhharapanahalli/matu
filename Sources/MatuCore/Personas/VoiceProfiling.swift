@@ -72,12 +72,13 @@ public protocol VoiceProfiling: Sendable {
     /// The turns of `file`, in time order.
     /// - Parameters:
     ///   - file: One recorded track (`mic.caf` or `system.caf`).
-    ///   - expectedVoices: The most voices the track should hold, from the
-    ///     calendar; `nil` when unknown. An upper bound, not an exact count.
+    ///   - voices: How many voices the track holds: exact from the people
+    ///     the user said were present, an upper bound from the calendar, or
+    ///     unknown (see ``Roster/voiceCount(for:track:)``).
     /// - Returns: The turns; empty when the track holds no speech.
     /// - Throws: An adapter-specific error when the model is missing or the
     ///   audio cannot be read. Never an empty result in place of an error.
-    func turns(in file: URL, expectedVoices: Int?) async throws -> [SpeakerTurn]
+    func turns(in file: URL, voices: VoiceCount) async throws -> [SpeakerTurn]
 }
 
 /// A persona proposed for a turn. Never applied by itself.

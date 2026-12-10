@@ -58,6 +58,8 @@ struct LibraryPresentationTests {
             == StatusBadge(text: "Recording…", tone: .recording))
         #expect(StatusBadge.of(P.meeting(status: .transcribing), hasTranscript: false).text == "Transcribing…")
         #expect(StatusBadge.of(P.meeting(status: .summarizing), hasTranscript: true).tone == .progress)
+        #expect(StatusBadge.of(P.meeting(status: .waitingToSummarize), hasTranscript: true)
+            == StatusBadge(text: "Waiting to summarise", tone: .neutral))
         #expect(StatusBadge.of(P.meeting(status: .ready), hasTranscript: true)
             == StatusBadge(text: "Ready", tone: .success))
         let failed = P.meeting(status: .failed, error: "model server offline")

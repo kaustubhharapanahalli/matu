@@ -131,4 +131,58 @@ struct TranscriptSegmentBuilderTests {
         #expect(build(input).map(\.text) == ["One.", "Two three.", "Four tail"])
         #expect(a == b)
     }
+
+    // MARK: Splitting where the speaker changes
+
+    private func split(_ r: [RecognizedResult], at times: [Double]) -> [TranscriptSegment] {
+        TranscriptSegmentBuilder.segments(from: r, speaker: .others, splitAt: times)
+    }
+
+    @Test("A short result is split at a change of speaker, between the words either side of it")
+    func splitAtSpeakerChange() {
+        // Words at 0–0.5, 0.5–1, 1–1.5, 1.5–2: the change at 1.1 falls in the third word,
+        // whose middle (1.25) is after it, so the third word goes to the new speaker.
+        let r = RecognizedResult(text: "yes I agree but", start: 0, end: 2,
+                                 tokens: tokens(["yes", "I", "agree", "but"], from: 0))
+        #expect(split([r], at: [1.1]).map(\.text) == ["yes I", "agree but"])
+        #expect(split([r], at: [1.1]).map(\.start) == [0, 1])
+    }
+
+    @Test("Pieces either side of a change of speaker are never merged back, however short")
+    func noMergeAcrossChange() {
+        let a = RecognizedResult(text: "Right.", start: 0, end: 0.4)
+        let b = RecognizedResult(text: "So the plan is this.", start: 0.6, end: 3)
+        #expect(split([a, b], at: [0.5]).map(\.text) == ["Right.", "So the plan is this."])
+        // Without the change they merge, as before.
+        #expect(split([a, b], at: []).map(\.text) == ["Right. So the plan is this."])
+    }
+
+    @Test("A long result is split at the change of speaker and then at sentence ends")
+    func splitLongAtChange() {
+        let words = ["One", "two.", "Three", "four.", "Five", "six."]
+        let r = RecognizedResult(text: words.joined(separator: " "), start: 0, end: 30,
+                                 tokens: tokens(words, from: 0, step: 5))
+        #expect(split([r], at: [12]).map(\.text) == ["One two.", "Three four.", "Five six."])
+    }
+
+    @Test("Guard: a result without word timings is not cut blind at a change of speaker")
+    func noTokensNoCut() {
+        let r = RecognizedResult(text: "yes I agree but", start: 0, end: 2)
+        #expect(split([r], at: [1.1]).map(\.text) == ["yes I agree but"])
+    }
+
+    @Test("A change of speaker outside a result, or at its very edge, changes nothing")
+    func changeOutside() {
+        let r = RecognizedResult(text: "yes I agree", start: 0, end: 1.5,
+                                 tokens: tokens(["yes", "I", "agree"], from: 0))
+        #expect(split([r], at: [0, 1.5, 7]) == split([r], at: []))
+    }
+
+    @Test("Determinism: the same results and changes give the same segments, in any order of changes")
+    func splitDeterministic() {
+        let r = RecognizedResult(text: "a b c d e f", start: 0, end: 3,
+                                 tokens: tokens(["a", "b", "c", "d", "e", "f"], from: 0))
+        #expect(split([r], at: [2.1, 0.9]) == split([r], at: [0.9, 2.1]))
+        #expect(split([r], at: [0.9, 2.1]).map(\.text) == ["a b", "c d", "e f"])
+    }
 }

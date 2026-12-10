@@ -184,6 +184,21 @@ struct SummaryParserTests {
         ])
     }
 
+    @Test("topics are put in time order; an untimed topic stays after the topic it followed")
+    func topicsSortedByTime() throws {
+        let raw = answer(topics: #"""
+            [{"title": "C", "time": "04:00"}, {"title": "C2"}, {"title": "A", "time": "01:00"},
+             {"title": "B", "time": "02:30"}, {"title": "A2", "time": "01:00"}]
+            """#)
+        #expect(try parse(raw).topics.map(\.title) == ["A", "A2", "B", "C", "C2"])
+    }
+
+    @Test("untimed topics before any timed one stay first, in their order")
+    func untimedTopicsFirst() throws {
+        let raw = answer(topics: #"[{"title": "X"}, {"title": "Y"}, {"title": "B", "time": "02:00"}, {"title": "A", "time": "01:00"}]"#)
+        #expect(try parse(raw).topics.map(\.title) == ["X", "Y", "A", "B"])
+    }
+
     @Test("title and people are read and trimmed; people without a name are dropped")
     func titleAndPeople() throws {
         let raw = answer(extra: #""title": "  Seeds and the workshop deadline ", "people": [{"name": " Priya ", "role": " Advisor "}, {"name": "Me", "role": ""}, {"name": "  ", "role": "x"}], "#)

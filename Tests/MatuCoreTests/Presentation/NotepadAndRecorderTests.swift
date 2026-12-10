@@ -175,6 +175,8 @@ struct RecorderStateMachineTests {
         #expect(s.map(\.state) == [.done, .active, .pending, .pending])
         #expect(ProcessingSteps.steps(status: .ready, duration: 1, hasTranscript: true).allSatisfy { $0.state == .done })
         #expect(ProcessingSteps.steps(status: .summarizing, duration: 1, hasTranscript: true).last?.state == .active)
+        #expect(ProcessingSteps.steps(status: .waitingToSummarize, duration: 1, hasTranscript: true).map(\.state)
+            == [.done, .done, .done, .pending])
     }
 
     @Test("Guard: a failure marks the step that failed and leaves later steps pending")

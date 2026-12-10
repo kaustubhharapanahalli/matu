@@ -30,6 +30,14 @@ public struct AppSettings: Codable, Hashable, Sendable {
     /// The `SummaryTemplate.id` used when a meeting has none of its own.
     public var defaultTemplateID: String = "general"
 
+    /// When summaries are written after transcription: right away, when the
+    /// Mac is idle, after a time or between two times, and only once the
+    /// model fits in free memory.
+    public var summarySchedule = SummarySchedule()
+    /// How hard Matu's own work (transcribing, finding voices) runs: on the
+    /// efficiency cores, at full speed, or gentle until the Mac is idle.
+    public var processingPace = ProcessingPace()
+
     // Recording
     /// Folder holding one subfolder per meeting (plain files).
     public var meetingsFolder: String = "~/Meetings"
@@ -57,6 +65,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
     /// until the user turns it on; the toggle stays disabled until the voice
     /// models are on disk, and the app never downloads them by itself.
     public var recogniseVoices: Bool = false
+    /// After a recording stops, ask who was there before transcribing, so
+    /// the voice count and the names in the summary are right. On by default.
+    public var askWhoWasHere: Bool = true
 
     /// The defaults, as a first launch shows them.
     public init() {}
@@ -70,9 +81,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case schemaVersion
         case serverPreset, customBaseURL, model, contextTokens
         case localeIdentifier
-        case defaultTemplateID
+        case defaultTemplateID, summarySchedule, processingPace
         case meetingsFolder, showNotepadWhenRecording, askToRecordCalls, watchInbox, inboxFolder, theme, useCalendar, consentMessage, keepAudioDays
-        case recogniseVoices
+        case recogniseVoices, askWhoWasHere
     }
 
     /// Decodes settings, giving every missing key its default.
@@ -90,6 +101,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         contextTokens = try c.decodeIfPresent(Int.self, forKey: .contextTokens) ?? d.contextTokens
         localeIdentifier = try c.decodeIfPresent(String.self, forKey: .localeIdentifier) ?? d.localeIdentifier
         defaultTemplateID = try c.decodeIfPresent(String.self, forKey: .defaultTemplateID) ?? d.defaultTemplateID
+        summarySchedule = try c.decodeIfPresent(SummarySchedule.self, forKey: .summarySchedule) ?? d.summarySchedule
+        processingPace = try c.decodeIfPresent(ProcessingPace.self, forKey: .processingPace) ?? d.processingPace
         meetingsFolder = try c.decodeIfPresent(String.self, forKey: .meetingsFolder) ?? d.meetingsFolder
         showNotepadWhenRecording = try c.decodeIfPresent(Bool.self, forKey: .showNotepadWhenRecording)
             ?? d.showNotepadWhenRecording
@@ -101,6 +114,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         consentMessage = try c.decodeIfPresent(String.self, forKey: .consentMessage) ?? d.consentMessage
         keepAudioDays = try c.decodeIfPresent(Int.self, forKey: .keepAudioDays) ?? d.keepAudioDays
         recogniseVoices = try c.decodeIfPresent(Bool.self, forKey: .recogniseVoices) ?? d.recogniseVoices
+        askWhoWasHere = try c.decodeIfPresent(Bool.self, forKey: .askWhoWasHere) ?? d.askWhoWasHere
     }
 
     /// Encodes every field plus `schemaVersion` (``SettingsStore/schemaVersion``).
@@ -117,6 +131,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         try c.encode(contextTokens, forKey: .contextTokens)
         try c.encode(localeIdentifier, forKey: .localeIdentifier)
         try c.encode(defaultTemplateID, forKey: .defaultTemplateID)
+        try c.encode(summarySchedule, forKey: .summarySchedule)
+        try c.encode(processingPace, forKey: .processingPace)
         try c.encode(meetingsFolder, forKey: .meetingsFolder)
         try c.encode(showNotepadWhenRecording, forKey: .showNotepadWhenRecording)
         try c.encode(askToRecordCalls, forKey: .askToRecordCalls)
@@ -127,6 +143,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         try c.encode(consentMessage, forKey: .consentMessage)
         try c.encode(keepAudioDays, forKey: .keepAudioDays)
         try c.encode(recogniseVoices, forKey: .recogniseVoices)
+        try c.encode(askWhoWasHere, forKey: .askWhoWasHere)
     }
 }
 

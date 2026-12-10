@@ -35,6 +35,7 @@ public enum WorkState: Hashable, Sendable {
         switch meeting.status {
         case .recording: return .running
         case .transcribing: return .loading("Transcribing…")
+        case .waitingToSummarize: return .pending
         case .summarizing: return .loading("Summarising…")
         case .ready: return .done
         case .failed: return isOffline(meeting.errorMessage) ? .offline : .error

@@ -88,6 +88,10 @@ final class PipelineFakeTranscriber: SpeechTranscribing, @unchecked Sendable {
     private let replies: [Speaker: Reply]
     private var _calls: [Call] = []
     private var gateOpen: Bool
+    private var inFlight = 0
+    private var _maxInFlight = 0
+    /// How long each call takes, so that overlapping calls can be seen.
+    var delay: Duration = .zero
 
     /// - Parameters:
     ///   - replies: What to answer for each speaker. A speaker with no reply
@@ -106,6 +110,11 @@ final class PipelineFakeTranscriber: SpeechTranscribing, @unchecked Sendable {
     }
 
     var calls: [Call] { lock.withLock { _calls } }
+    /// The speaker changes passed with the last call for each speaker.
+    var splits: [Speaker: [Double]] { lock.withLock { _splits } }
+    private var _splits: [Speaker: [Double]] = [:]
+    /// The most calls that were running at the same moment.
+    var maxInFlight: Int { lock.withLock { _maxInFlight } }
 
     /// How long a gated call waits for `openGate()` before failing the test.
     static let gateTimeout: TimeInterval = 10
@@ -114,12 +123,18 @@ final class PipelineFakeTranscriber: SpeechTranscribing, @unchecked Sendable {
         lock.withLock { gateOpen = true }
     }
 
-    func transcribe(file: URL, speaker: Speaker, locale: Locale) async throws -> [TranscriptSegment] {
+    func transcribe(file: URL, speaker: Speaker, locale: Locale, splitAt: [Double]) async throws
+        -> [TranscriptSegment] {
         let open: Bool = lock.withLock {
+            _splits[speaker] = splitAt
             _calls.append(Call(fileName: file.lastPathComponent, speaker: speaker,
                                localeIdentifier: locale.identifier))
+            inFlight += 1
+            _maxInFlight = max(_maxInFlight, inFlight)
             return gateOpen
         }
+        defer { lock.withLock { inFlight -= 1 } }
+        if delay > .zero { try await Task.sleep(for: delay) }
         if !open {
             // Poll rather than park, so a call that should never have reached
             // the gate (a missing guard) fails the test instead of hanging it.

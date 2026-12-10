@@ -11,7 +11,7 @@ final class FakeVoiceProfiler: VoiceProfiling, @unchecked Sendable {
 
     struct Call: Equatable {
         var fileName: String
-        var expectedVoices: Int?
+        var voices: VoiceCount
     }
 
     let modelID: String
@@ -26,8 +26,8 @@ final class FakeVoiceProfiler: VoiceProfiling, @unchecked Sendable {
 
     var calls: [Call] { lock.withLock { _calls } }
 
-    func turns(in file: URL, expectedVoices: Int?) async throws -> [SpeakerTurn] {
-        lock.withLock { _calls.append(Call(fileName: file.lastPathComponent, expectedVoices: expectedVoices)) }
+    func turns(in file: URL, voices: VoiceCount) async throws -> [SpeakerTurn] {
+        lock.withLock { _calls.append(Call(fileName: file.lastPathComponent, voices: voices)) }
         switch replies[file.lastPathComponent] {
         case .turns(let t): return t
         case .error(let e): throw e
@@ -73,7 +73,7 @@ struct VoicePipelineTests {
         let profiler = FakeVoiceProfiler(["system.caf": .turns(FakeVoiceProfiler.twoVoices)])
         let (store, meeting, chat) = try await Self.run(profiler, in: root)
         #expect(meeting.status == .ready)
-        #expect(profiler.calls == [.init(fileName: "system.caf", expectedVoices: 2)])
+        #expect(profiler.calls == [.init(fileName: "system.caf", voices: .atMost(2))])
 
         let voices = try #require(try store.loadVoices(id: meeting.id))
         #expect(voices.model == VoiceFixtures.model)
@@ -97,7 +97,7 @@ struct VoicePipelineTests {
         let profiler = FakeVoiceProfiler(["mic.caf": .turns(FakeVoiceProfiler.twoVoices)])
         let (store, meeting, _) = try await Self.run(profiler, mode: .inPerson, in: root)
         #expect(meeting.status == .ready)
-        #expect(profiler.calls == [.init(fileName: "mic.caf", expectedVoices: 3)])
+        #expect(profiler.calls == [.init(fileName: "mic.caf", voices: .atMost(3))])
         #expect(try store.loadVoices(id: meeting.id)?.tracks.map(\.track) == [.room])
         #expect(try PipelineFixtures.text(.transcriptMarkdown, meeting.id, store).contains("**[00:00] Voice 1:**"))
     }
@@ -107,10 +107,10 @@ struct VoicePipelineTests {
         let root = try TempRoot()
         let profiler = FakeVoiceProfiler(["system.caf": .turns(FakeVoiceProfiler.twoVoices)])
         _ = try await Self.run(profiler, attendees: nil, in: root)
-        #expect(profiler.calls == [.init(fileName: "system.caf", expectedVoices: nil)])
+        #expect(profiler.calls == [.init(fileName: "system.caf", voices: .unknown)])
         let empty = FakeVoiceProfiler(["system.caf": .turns(FakeVoiceProfiler.twoVoices)])
         _ = try await Self.run(empty, attendees: [], in: try TempRoot())
-        #expect(empty.calls == [.init(fileName: "system.caf", expectedVoices: nil)])
+        #expect(empty.calls == [.init(fileName: "system.caf", voices: .unknown)])
     }
 
     @Test("A diarisation failure is recorded and the meeting still summarises")

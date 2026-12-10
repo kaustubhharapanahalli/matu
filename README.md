@@ -38,7 +38,13 @@ goes to a model server on localhost (LM Studio, Ollama or `mlx_lm.server`).
 
 ## Build and install
 
-There is no signed release yet. Build the app from source:
+Each [GitHub release](https://github.com/kaustubhharapanahalli/matu/releases)
+has `Matu-<version>.zip` and its SHA-256 checksum. Those builds are ad-hoc
+signed and not notarized, so macOS blocks the first open until you choose
+Open Anyway in System Settings → Privacy & Security, and it asks for the
+microphone and screen-audio permissions again after each update.
+
+To keep permissions across updates, build the app from source instead:
 
 ```bash
 scripts/make-signing-cert.sh # once per Mac: a local code-signing certificate

@@ -77,7 +77,7 @@ public enum ErrorMessages {
 
     /// The display name of a language, such as "English (United States)".
     public static func languageName(_ identifier: String) -> String {
-        Locale(identifier: "en_US").localizedString(forIdentifier: identifier) ?? identifier
+        TranscriptionLanguage.name(for: identifier)
     }
 
     static func capture(_ e: CaptureError) -> UserMessage {

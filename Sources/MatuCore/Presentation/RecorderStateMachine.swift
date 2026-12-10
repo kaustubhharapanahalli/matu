@@ -111,10 +111,37 @@ public enum ProcessingSteps {
         switch status {
         case .recording: states = [.done, .active, .pending, .pending]
         case .transcribing: states = [.done, .active, .pending, .pending]
+        case .waitingToSummarize: states = [.done, .done, .done, .pending]
         case .summarizing: states = [.done, .done, .done, .active]
         case .ready: states = [.done, .done, .done, .done]
         case .failed: states = hasTranscript ? [.done, .done, .done, .failed] : [.done, .failed, .pending, .pending]
         }
         return zip(titles, states).map { ProcessingStep(title: $0, state: $1) }
+    }
+
+    /// The steps on the meeting page while it is processed: Transcribe, Find
+    /// voices (only when Recognise voices is on), Summarise.
+    ///
+    /// Why a second list: the menu bar shows the pipeline's own four stages;
+    /// the page shows what the user waits for, and says when the transcript
+    /// can already be read.
+    /// - Parameters:
+    ///   - status: The meeting's status.
+    ///   - hasTranscript: Whether a transcript is saved.
+    ///   - findsVoices: Whether voices are split on this run.
+    /// - Returns: Two or three steps; steps after a failed one stay pending.
+    public static func pageSteps(status: MeetingStatus, hasTranscript: Bool, findsVoices: Bool) -> [ProcessingStep] {
+        let t: ProcessingStep.State, s: ProcessingStep.State
+        switch status {
+        case .recording, .transcribing: (t, s) = (.active, .pending)
+        case .waitingToSummarize: (t, s) = (.done, .pending)
+        case .summarizing: (t, s) = (.done, .active)
+        case .ready: (t, s) = (.done, .done)
+        case .failed: (t, s) = hasTranscript ? (.done, .failed) : (.failed, .pending)
+        }
+        var out = [ProcessingStep(title: "Transcribe", state: t)]
+        if findsVoices { out.append(ProcessingStep(title: "Find voices", state: t == .done ? .done : .pending)) }
+        out.append(ProcessingStep(title: "Summarise", state: s))
+        return out
     }
 }

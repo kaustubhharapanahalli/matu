@@ -48,6 +48,9 @@ final class AppModel {
     private(set) var banners: [Banner] = []
     /// Meetings whose processing this session started and has not finished.
     private(set) var processingIDs: Set<String> = []
+    /// The open "Who was here?" question, if any (RosterView.swift).
+    var rosterQuestion: RosterQuestion?
+    @ObservationIgnored var rosterWaiter: ((RosterAnswer) -> Void)?
     /// Why the inbox folder cannot be watched, for Settings. `nil` when it can.
     var inboxProblem: String?
     var selectedMeetingID: String?
@@ -79,6 +82,11 @@ final class AppModel {
     /// People tagged in transcripts; see PersonaTagging.swift.
     let personas = PersonaModel()
     private var launched = false
+    /// Why each meeting in `waitingToSummarize` is still waiting, for its
+    /// page. Refreshed by the summary scheduler each minute.
+    private(set) var waitReasons: [String: String] = [:]
+    @ObservationIgnored private var summaryScheduler: Task<Void, Never>?
+    @ObservationIgnored private let systemReader = SystemConditionsReader()
 
     private init() {}
 
@@ -180,6 +188,52 @@ final class AppModel {
         Task {
             await refreshSpeechStatus()
             await probeServer()
+        }
+        startSummaryScheduler()
+    }
+
+    // MARK: Summary schedule
+
+    /// How often waiting meetings are checked against the schedule.
+    static let scheduleCheckInterval: Duration = .seconds(60)
+
+    /// Checks the waiting meetings once a minute for as long as the app
+    /// runs. Meetings left waiting by an earlier launch are picked up too.
+    private func startSummaryScheduler() {
+        summaryScheduler?.cancel()
+        summaryScheduler = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.summarizeNextWaiting()
+                try? await Task.sleep(for: Self.scheduleCheckInterval)
+            }
+        }
+    }
+
+    /// The schedule's answer now: the Settings choice, the clock, idle time,
+    /// free memory and what the model would need.
+    func summaryDecision() async -> SummaryDecision {
+        let needed = await (modelContextPreparer() as? any ModelMemoryEstimating)?
+            .memoryNeeded(model: settings.model)
+        let conditions = SystemConditions(now: Date(), idleSeconds: systemReader.idleSeconds(),
+                                          availableMemory: systemReader.availableMemory(), neededMemory: needed)
+        return settings.summarySchedule.decision(conditions)
+    }
+
+    /// Summarises the oldest waiting meeting if the schedule allows, one at
+    /// a time and never while another run is going; the next waits for the
+    /// next check, so memory is measured again after each summary.
+    func summarizeNextWaiting() async {
+        refreshLibrary()
+        let waiting = listing.meetings.filter { $0.status == .waitingToSummarize }
+            .sorted { $0.createdAt < $1.createdAt }
+        waitReasons = waitReasons.filter { id, _ in waiting.contains { $0.id == id } }
+        guard let next = waiting.first, processingIDs.isEmpty else { return }
+        switch await summaryDecision() {
+        case .wait(let reason):
+            for m in waiting { waitReasons[m.id] = reason }
+        case .go:
+            waitReasons[next.id] = nil
+            await summarizeAgain(next.id, templateID: nil, notifyWhenDone: true)
         }
     }
 
@@ -295,10 +349,20 @@ final class AppModel {
             return
         }
         do {
-            let m = try await pipeline.process(id: meetingID, settings: pipelineSettings) { [weak self] _ in
-                Task { @MainActor in self?.refreshLibrary() }
+            let settings = pipelineSettings
+            let m = try await BackgroundWork.run(fullSpeed: paceSaysFullSpeed) {
+                try await pipeline.process(id: meetingID, settings: settings, shouldSummarize: { [weak self] in
+                    await self?.mayStartSummary(meetingID) ?? true
+                }) { [weak self] _ in
+                    Task { @MainActor in self?.refreshLibrary() }
+                }
             }
-            notify(title: m.status == .ready ? "Summary ready" : "Processing finished", body: m.title)
+            switch m.status {
+            case .ready: notify(title: "Summary ready", body: m.title)
+            case .waitingToSummarize:
+                notify(title: "Transcript ready", body: m.title + ". " + (waitReasons[m.id] ?? "The summary will follow."))
+            default: notify(title: "Processing finished", body: m.title)
+            }
         } catch {
             markFailed(meetingID, message: ErrorMessages.message(for: error).title)
             show(error)
@@ -306,12 +370,40 @@ final class AppModel {
         }
     }
 
-    func summarizeAgain(_ meetingID: String, templateID: String?) async {
+    /// Asked by a running pipeline every 30 seconds: the pace in Settings
+    /// against how long the Mac has been idle.
+    private var paceSaysFullSpeed: @Sendable () async -> Bool {
+        { [weak self] in await self?.fullSpeedNow() ?? false }
+    }
+
+    private func fullSpeedNow() -> Bool {
+        settings.processingPace.fullSpeed(idleSeconds: systemReader.idleSeconds())
+    }
+
+    /// Asked by a run once its transcript is saved. Records why it waits.
+    private func mayStartSummary(_ meetingID: String) async -> Bool {
+        switch await summaryDecision() {
+        case .go:
+            return true
+        case .wait(let reason):
+            waitReasons[meetingID] = reason
+            return false
+        }
+    }
+
+    /// Summarises from the saved transcript now, whatever the schedule says:
+    /// "Summarise again", and "Summarise now" on a waiting meeting.
+    func summarizeAgain(_ meetingID: String, templateID: String?, notifyWhenDone: Bool = false) async {
         processingIDs.insert(meetingID)
+        waitReasons[meetingID] = nil
         defer { processingIDs.remove(meetingID); refreshLibrary() }
         guard let pipeline = makePipeline() else { return }
         do {
-            _ = try await pipeline.summarizeAgain(id: meetingID, settings: pipelineSettings, templateID: templateID)
+            let settings = pipelineSettings
+            let m = try await BackgroundWork.run(fullSpeed: paceSaysFullSpeed) {
+                try await pipeline.summarizeAgain(id: meetingID, settings: settings, templateID: templateID)
+            }
+            if notifyWhenDone, m.status == .ready { notify(title: "Summary ready", body: m.title) }
         } catch {
             show(error)
         }
@@ -385,6 +477,8 @@ final class AppModel {
     func stopRecording() async {
         guard let id = await recorder.stop() else { refreshLibrary(); return }
         refreshLibrary()
+        // Asked before processing: the answer sets the voice count and names.
+        await askWhoWasHere(id)
         await process(id)
         recorder.finishedProcessing()
     }
@@ -465,6 +559,54 @@ final class AppModel {
         return []
     }
 
+    // MARK: Model downloads (Ollama)
+
+    /// The model being downloaded into Ollama; `nil` when none is.
+    private(set) var downloadingModel: String?
+    /// How far that download is.
+    private(set) var downloadProgress: ModelDownloadProgress?
+    /// The outcome of the last download, for Settings: done, or why it failed.
+    private(set) var downloadNote: String?
+    @ObservationIgnored private var downloadTask: Task<Void, Never>?
+
+    /// Downloads `name` into Ollama, one model at a time. Only ever called
+    /// from a Download button in Settings. The model list is read again
+    /// afterwards; the chosen model is never changed, because Matu never
+    /// picks a model for the user.
+    func downloadModel(_ name: String) {
+        guard downloadingModel == nil, settings.serverPreset == .ollama, let url = settings.baseURL else { return }
+        let model = name.trimmingCharacters(in: .whitespaces)
+        downloadingModel = model
+        downloadProgress = ModelDownloadProgress()
+        downloadNote = nil
+        downloadTask = Task { [weak self] in
+            let note: String
+            do {
+                try await OllamaModelDownloader(baseURL: url).download(model) { p in
+                    Task { @MainActor in self?.downloadProgress = p }
+                }
+                note = "Downloaded \(model). Choose it as the model above to use it."
+            } catch is CancellationError {
+                note = "The download of \(model) was stopped."
+            } catch let e as ModelDownloadError {
+                note = e.description
+            } catch {
+                note = ErrorMessages.message(for: error).detail
+            }
+            guard let self else { return }
+            self.downloadingModel = nil
+            self.downloadProgress = nil
+            self.downloadNote = note
+            self.downloadTask = nil
+            await self.probeServer()
+        }
+    }
+
+    /// Stops the download in progress.
+    func cancelModelDownload() {
+        downloadTask?.cancel()
+    }
+
     // MARK: Speech model
 
     func refreshSpeechStatus() async {
@@ -490,6 +632,19 @@ final class AppModel {
 
     func refreshVoiceModels() {
         voiceModelsInstalled = FluidVoiceProfiler.isInstalled(in: Self.voiceModelsFolder)
+    }
+
+    /// Whether voices can be told apart now, for wording that must not
+    /// promise more than the pipeline does.
+    var voiceRecognition: VoiceRecognition {
+        VoiceRecognition.of(enabled: settings.recogniseVoices, installed: voiceModelsInstalled)
+    }
+
+    /// The in-context "set up voices" button: downloads the models when they
+    /// are missing (only on this click), then turns Recognise voices on.
+    func setUpVoiceRecognition() async {
+        if !voiceModelsInstalled { await downloadVoiceModels() }
+        if voiceModelsInstalled { updateSettings { $0.recogniseVoices = true } }
     }
 
     /// Only ever called from the "Download voice models" button.

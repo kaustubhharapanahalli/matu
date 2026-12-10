@@ -5,6 +5,92 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- **Who was here?** When a recording stops, Matu asks who was there before
+  it transcribes, suggesting you, the calendar's attendees and the people
+  of earlier meetings like this one. The answer sets how many voices to
+  listen for, names each voice as one of the people present, gives every
+  **Others** line to the one other person on a two-person call, and lists
+  everyone present in the summary, including people who did not speak.
+  Right-click a meeting for **Who was here?…** to answer later; that
+  processes the meeting again. **Ask who was here after recording** in
+  Settings turns the question off.
+- With **Recognise voices** on, transcript lines are split where the voice
+  changes, so one line no longer holds two people.
+- **Download models** in Settings, when the server is Ollama: one click
+  downloads Gemma 4 26B or the lighter Gemma 4 12B, and **Other model**
+  downloads any name from Ollama's library, with a progress bar and
+  **Stop**. A model already installed, also as a variant made from it, is
+  shown as installed. A downloaded model is never chosen for you.
+- **Processing speed** in Settings. Transcribing runs gently on the
+  efficiency cores by default and moves to full speed once the Mac has been
+  idle for a chosen time; it can also stay gentle or run at full speed.
+- **When to summarise** in Settings: right after transcription, when the Mac
+  is idle, after a set time or between two times, and only once the model
+  fits in free memory (on by default).
+- A meeting whose summary is waiting shows why, keeps its transcript, and
+  has **Summarise now**. Waiting meetings are summarised one at a time,
+  oldest first, when the schedule allows.
+- **Kannada and English (India)** and **Hindi and English (India)** in the
+  **Language** list, for meetings that mix the two languages in one
+  sentence. Apple's on-device speech model keeps the English words and
+  writes the Kannada or Hindi words in Latin letters by how they sound, and
+  the summary is asked for in English. Tested only on synthetic speech so
+  far.
+- A meeting's page has a **People** panel under the summary: who was there,
+  each voice found on the call with a play button and a name picker, and
+  Matu's guesses marked with "?" and an **Accept** button. With
+  **Recognise voices** off, it says so and offers to set it up.
+- Click a speaker's name in the transcript to fix **Who said this?** for
+  those lines: the people present are on the number keys, and **Also the N
+  other lines in** that voice applies the fix to the whole voice. A name
+  Matu guessed is underlined with dots.
+- A **Meeting** menu in the menu bar with **Copy Markdown** (⇧⌘C), **Draft
+  Follow-up…**, **Tag Who Spoke…** (⇧⌘T), **Who Was Here?…** and **Show in
+  Finder**, and **Help ▸ How Matu Works**.
+- While a meeting is processed, its page lists the steps (Transcribe, Find
+  voices, Summarise) and which one is running.
+- People shows, for each person, how many voice samples Matu keeps, where it
+  last heard them, and the meetings they were at, or **Not learnt yet**.
+  **Play a sample** plays one of the lines you tagged as them, up to eight
+  seconds from the meeting's own recording, so you can hear whether Matu
+  learnt the right voice.
+- **Who was here?** offers people saved in **People**: matching names
+  appear as you type, and a **People** menu lists everyone not yet ticked.
+  Someone already in the list is ticked rather than added twice.
+
+### Changed
+
+- The two tracks of a call are transcribed one after the other instead of
+  together, so the Mac carries half the load.
+- Suggested titles are at most eight words and name people only when the
+  meeting is about them. A meeting still called by its default name gets a
+  new title on every summary, including **Summarise again**.
+- Topics in a summary are listed in the order they came up in the meeting.
+  A topic without a time stays after the topic the model listed before it.
+- A meeting's header is the title and one quiet line (date, length, kind,
+  template). Its actions moved to a **⋯** menu in the toolbar.
+  **Summarise again** is at the foot of the summary and lists the templates.
+- **Who was here?** no longer promises to listen for voices when
+  **Recognise voices** is off. Opened from the library, **Save** only
+  changes names, and **Save and process again** is a separate button.
+- Action item owners are chips. An owner nobody ticked as present has a
+  dashed border and a "?".
+- **Tag who spoke**: shift-click selects a range of lines, and the number
+  keys tag the selection as one of the people present.
+- With no meeting open, the library offers **Record call**, **Record in
+  person** and **Import a file…**.
+- The menu bar puts the record buttons first. The calendar event is one line
+  you can hide, and the footer buttons have labels.
+- Settings is split into panes: General, Recording, Summaries, People &
+  Voices, Privacy & Storage and Advanced. The voice models' size and source
+  are shown beside **Download voice models**.
+- **How Matu works** is rewritten in plain steps and opens from Help and from
+  the Settings sidebar.
+
 ## [0.2.0] - 2026-12-09
 
 ### Changed

@@ -113,9 +113,13 @@ extension AppModel {
     func lineNames(_ meeting: Meeting, segments: [TranscriptSegment], base: [Speaker: String]) -> [String] {
         _ = personas.revision
         let tags = try? store.loadSpeakerAssignments(id: meeting.id)
-        let voices = LineVoices(transcript: segments, voices: meetingVoices(meeting.id))
-        return SpeakerAttribution(transcript: segments, assignments: tags ?? nil, book: personas.book,
-                                  baseNames: base, voiceNames: voices.names).names
+        let found = meetingVoices(meeting.id)
+        let book = personas.book
+        return SpeakerAttribution(transcript: segments, assignments: tags ?? nil, book: book, baseNames: base,
+                                  voiceNames: LineVoices(transcript: segments, voices: found).names,
+                                  voicePersonas: RosterMatcher.lines(of: meeting, transcript: segments,
+                                                                     voices: found, book: book),
+                                  present: Roster.people(of: meeting, in: book)).names
     }
 
     /// A summary with action-item owners shown by their current persona names.
@@ -123,7 +127,7 @@ extension AppModel {
         summary(for: id)?.withCurrentPersonaNames(personas.book)
     }
 
-    private func changeBook<T>(_ change: (inout PersonaBook) throws -> T) -> T? {
+    func changeBook<T>(_ change: (inout PersonaBook) throws -> T) -> T? {
         guard personas.loadError == nil else {
             show(PersonaBookUnreadable(reason: personas.loadError!))
             return nil
@@ -173,6 +177,8 @@ struct SpeakerTaggingSheet: View {
     @ViewState private var suggestions = TagSuggestions(tracks: [], people: [])
     @ViewState private var voices: MeetingVoices?
     @ViewState private var selectedLines: Set<Int> = []
+    /// The line last clicked, for shift-click ranges.
+    @ViewState private var anchorLine: Int?
     @ViewState private var loaded = false
 
     /// Where a persona created inline goes once it exists.
@@ -192,8 +198,12 @@ struct SpeakerTaggingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: Ros.space(.s5)) {
-                Text("Who spoke").rosText(.l, semibold: true)
-                    .help("Tags are kept with this meeting and used when it is summarised. The transcript is not changed.")
+                VStack(alignment: .leading, spacing: Ros.space(.s1)) {
+                    Text("Tag who spoke").rosText(.l, semibold: true)
+                    Text("Name each track or voice. To fix single lines, select them below and press a number. "
+                         + "The transcript text is not changed.")
+                        .rosText(.s, .muted).fixedSize(horizontal: false, vertical: true)
+                }
                 if segments.isEmpty {
                     Text("No transcript yet.").rosText(.m, .muted)
                 } else {
@@ -333,14 +343,12 @@ struct SpeakerTaggingSheet: View {
     }
 
     private var lineList: some View {
-        let names = SpeakerAttribution(transcript: segments, assignments: draft, book: book,
-                                       baseNames: MeetingTranscript.baseNames(meeting),
-                                       voiceNames: LineVoices(transcript: segments, voices: voices).names).names
+        let names = SpeakerAttribution(meeting: meeting, transcript: segments, assignments: draft, book: book,
+                                       voices: voices).names
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Ros.space(.s4)) {
-                Text(selectedLines.isEmpty ? "Lines" : "\(selectedLines.count) selected")
-                    .rosText(.s, .muted)
-                    .help("Select lines to tag someone other than the track's person")
+                Text("Lines").rosText(.s, .muted)
+                    .help("Click a line to select it, shift-click to select a range")
                 Spacer()
                 if !selectedLines.isEmpty {
                     Button("Clear") { selectedLines = [] }.buttonStyle(QuietButtonStyle())
@@ -368,11 +376,28 @@ struct SpeakerTaggingSheet: View {
         }
     }
 
+    /// The people offered on the number keys: those present, in order.
+    private var numbered: [Persona] {
+        Array(SpeakerFix.choices(present: Roster.people(of: meeting, in: book).map(\.id), book: book)
+            .present.prefix(9))
+    }
+
+    private func click(_ i: Int) {
+        if NSEvent.modifierFlags.contains(.shift), let a = anchorLine {
+            selectedLines.formUnion(min(a, i)...max(a, i))
+        } else if selectedLines.contains(i) {
+            selectedLines.remove(i)
+        } else {
+            selectedLines.insert(i)
+        }
+        anchorLine = i
+    }
+
     private func lineRow(_ i: Int, name: String) -> some View {
         let on = selectedLines.contains(i)
         let own = draft.personaID(forLine: i) != nil
         return Button {
-            if on { selectedLines.remove(i) } else { selectedLines.insert(i) }
+            click(i)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s3)) {
                 Text(TimeFormat.clock(segments[i].start)).font(Ros.font(.xs).monospacedDigit())
@@ -394,6 +419,7 @@ struct SpeakerTaggingSheet: View {
         VStack(spacing: 0) {
             Rectangle().fill(Color.ros(.line)).frame(height: Theme.Stroke.hairline)
             HStack(spacing: Ros.space(.s2)) {
+                footerStatus
                 Spacer()
                 Button { dismiss() } label: { Label("Cancel", systemImage: "xmark") }
                     .buttonStyle(SecondaryButtonStyle()).keyboardShortcut(.cancelAction)
@@ -408,12 +434,32 @@ struct SpeakerTaggingSheet: View {
                         Task { await model.summarizeAgain(id, templateID: template) }
                         dismiss()
                     }
-                } label: { Label { Text("Save and summarise again") } icon: { GlyphIcon(glyph: .summarizeAgain) } }
+                } label: { Label { Text("Save & summarise") } icon: { GlyphIcon(glyph: .summarizeAgain) } }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(segments.isEmpty)
             }
             .padding(.horizontal, Ros.space(.s6)).padding(.vertical, Ros.space(.s4))
+        }
+    }
+
+    /// What the number keys do right now, and the hidden buttons that
+    /// carry them.
+    @ViewBuilder private var footerStatus: some View {
+        let people = numbered
+        if selectedLines.isEmpty {
+            Text("Select lines to tag them one by one").rosText(.s, .muted)
+        } else {
+            let n = selectedLines.count
+            Text(people.isEmpty ? "\(n) \(n == 1 ? "line" : "lines") selected"
+                 : "\(n) \(n == 1 ? "line" : "lines") selected · press 1–\(people.count)")
+                .rosText(.s, semibold: true)
+                .help(people.enumerated().map { "\($0.offset + 1) \($0.element.name)" }.joined(separator: ", "))
+            ForEach(Array(people.enumerated()), id: \.element.id) { k, p in
+                Button("") { tagSelected(p.id) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(k + 1)")), modifiers: [])
+                    .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+            }
         }
     }
 

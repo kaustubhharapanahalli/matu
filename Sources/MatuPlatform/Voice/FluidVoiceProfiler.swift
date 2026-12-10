@@ -50,7 +50,7 @@ public enum VoiceProfilingError: Error, Equatable, Sendable, CustomStringConvert
 ///
 /// ```swift
 /// let profiler = FluidVoiceProfiler(modelsFolder: FluidVoiceProfiler.modelsFolder(in: root))
-/// let turns = try await profiler.turns(in: systemAudio, expectedVoices: 3)
+/// let turns = try await profiler.turns(in: systemAudio, voices: .atMost(3))
 /// ```
 public actor FluidVoiceProfiler: VoiceProfiling {
     /// The FluidAudio release this adapter is built against; a test checks it
@@ -122,11 +122,15 @@ public actor FluidVoiceProfiler: VoiceProfiling {
     ///
     /// - Parameters:
     ///   - file: A recorded track.
-    ///   - expectedVoices: An upper bound on the number of voices, or `nil`.
+    ///   - voices: The exact number of voices, an upper bound, or unknown.
     /// - Returns: Turns in time order, clusters numbered from 0 by first appearance.
     /// - Throws: ``VoiceProfilingError``; `CancellationError` when cancelled.
-    public func turns(in file: URL, expectedVoices: Int?) async throws -> [SpeakerTurn] {
-        if let n = expectedVoices, n < 1 { throw VoiceProfilingError.invalidExpectedVoices(n) }
+    public func turns(in file: URL, voices: VoiceCount) async throws -> [SpeakerTurn] {
+        switch voices {
+        case .atMost(let n) where n < 1, .exactly(let n) where n < 1:
+            throw VoiceProfilingError.invalidExpectedVoices(n)
+        default: break
+        }
         let name = file.lastPathComponent
         do {
             let header = try AVAudioFile(forReading: file)
@@ -141,7 +145,7 @@ public actor FluidVoiceProfiler: VoiceProfiling {
         let models = try await loadedModels()
         try Task.checkCancellation()
 
-        let config = Self.configuration(expectedVoices: expectedVoices)
+        let config = Self.configuration(voices: voices)
         let source: DiskBackedAudioSampleSource
         do {
             source = try AudioSourceFactory().makeDiskBackedSource(from: file, targetSampleRate: config.sampleRate).source
@@ -189,11 +193,17 @@ public actor FluidVoiceProfiler: VoiceProfiling {
         var speaker: String
     }
 
-    /// The community pipeline settings, with `expectedVoices` as the upper
-    /// bound on the speaker count (`Clustering.maxSpeakers`).
-    static func configuration(expectedVoices: Int?) -> OfflineDiarizerConfig {
+    /// The community pipeline settings with the voice count: an exact count
+    /// sets `Clustering.numSpeakers`, an upper bound `Clustering.maxSpeakers`.
+    /// Why exact when known: with only a bound the model split one person's
+    /// voice in two on real meetings.
+    static func configuration(voices: VoiceCount) -> OfflineDiarizerConfig {
         var config = OfflineDiarizerConfig()
-        config.clustering.maxSpeakers = expectedVoices
+        switch voices {
+        case .unknown: break
+        case .atMost(let n): config.clustering.maxSpeakers = n
+        case .exactly(let n): config.clustering.numSpeakers = n
+        }
         return config
     }
 

@@ -26,9 +26,8 @@ struct LibraryView: View {
                 if let id = model.selectedMeetingID, let m = model.listing.meetings.first(where: { $0.id == id }) {
                     MeetingDetailView(model: model, meeting: m, jump: $jump, ask: $ask).id(m.id)
                 } else {
-                    Text("No meeting selected").rosText(.l, .muted)
-                        .help("Pick a meeting, or record one from the menu bar.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    EmptyLibraryDetail(model: model, importFile: importFile)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .background(Color.ros(.page))
@@ -191,6 +190,8 @@ struct MeetingRow: View {
     }
 
     @ViewBuilder private var menu: some View {
+        Button("Who was here?…") { Task { await model.reaskWhoWasHere(meeting.id) } }
+            .disabled(model.processingIDs.contains(meeting.id))
         Button("Show in Finder") { showInFinder(model, meeting.id) }
         Button("Move to Trash", role: .destructive) { model.moveToTrash(meeting.id) }
     }
@@ -249,6 +250,7 @@ struct MeetingDetailView: View {
     @ViewState private var renaming = false
     @ViewState private var newTitle = ""
     @ViewState private var tagging = false
+    @ViewState private var fixToast: SpeakerFixToast?
 
     var body: some View {
         let summary = model.summaryWithPersonaNames(meeting.id)
@@ -264,8 +266,12 @@ struct MeetingDetailView: View {
                         VStack(alignment: .leading, spacing: Ros.space(tab == .summary ? .s6 : .s5)) {
                             header(summary)
                             switch tab {
-                            case .summary: SummaryPageView(model: model, meeting: meeting, summary: summary, jumpTo: go)
-                            case .transcript: ScreenplayView(model: model, meeting: meeting, player: player)
+                            case .summary:
+                                SummaryPageView(model: model, meeting: meeting, summary: summary, jumpTo: go)
+                                if summary != nil { summariseAgain(summary: summary) }
+                            case .transcript:
+                                ScreenplayView(model: model, meeting: meeting, player: player,
+                                               onFixed: { n, name in fixToast = SpeakerFixToast(count: n, name: name) })
                             }
                         }
                         .padding(.leading, marginWidth)
@@ -275,6 +281,7 @@ struct MeetingDetailView: View {
                         Spacer(minLength: 0)
                     }
                 }
+                .overlay(alignment: .bottom) { if let t = fixToast { toast(t) } }
             }
             .frame(maxWidth: .infinity)
             if ask.isOpen {
@@ -298,7 +305,9 @@ struct MeetingDetailView: View {
                 }
                 .help(ask.isOpen ? "Close Ask this meeting" : "Ask this meeting")
             }
+            ToolbarItem(placement: .primaryAction) { moreMenu(has: model.hasTranscript(meeting.id), summary: summary) }
         }
+        .focusedSceneValue(\.meetingActions, meetingActions(has: model.hasTranscript(meeting.id), summary: summary))
         .onAppear {
             ask.show(meetingID: meeting.id)
             player.load(meetingID: meeting.id, store: model.store)
@@ -321,61 +330,112 @@ struct MeetingDetailView: View {
         let templateName = (summary?.templateID ?? meeting.templateID).flatMap { model.catalog.template($0)?.name }
         let has = model.hasTranscript(meeting.id)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s2)) {
+            HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s1)) {
                 Text(meeting.title).rosText(.xl, semibold: true).textSelection(.enabled)
                 Button { newTitle = meeting.title; renaming = true } label: { Image(systemName: "pencil") }
-                    .buttonStyle(QuietButtonStyle()).help("Rename this meeting")
-                Button { tagging = true } label: { Image(systemName: "person.2") }
-                    .buttonStyle(QuietButtonStyle()).help("Tag who spoke")
+                    .buttonStyle(QuietButtonStyle())
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                    .help("Rename this meeting").accessibilityLabel("Rename this meeting")
             }
-            if tab == .summary {
-                FlowLayout(spacing: Ros.space(.s2), lineSpacing: Ros.space(.s2)) {
-                    ForEach(MeetingHeaderPills.pills(meeting, templateName: templateName, timeZone: .current),
-                            id: \.kind) { MetaPill(pill: $0) }
-                }
-                .padding(.top, Ros.space(.s3))
-                .accessibilityElement(children: .combine)
+            Text(MeetingHeaderText.pageLine(meeting, templateName: templateName, timeZone: .current))
+                .rosText(.s, .muted).textSelection(.enabled)
+                .padding(.top, Ros.space(.s1))
                 .accessibilityLabel(MeetingHeaderText.line(meeting, templateName: templateName, timeZone: .current))
-                actions(has: has, summary: summary).padding(.top, Ros.space(.s4))
+            if tab == .summary {
                 if let notice = FailureNotice.of(meeting, hasTranscript: has) {
                     failure(notice).padding(.top, Ros.space(.s5))
+                } else if meeting.status == .waitingToSummarize {
+                    waiting.padding(.top, Ros.space(.s5))
                 } else if case .loading = WorkState.of(meeting, hasTranscript: has) {
-                    StatePill(state: WorkState.of(meeting, hasTranscript: has)).padding(.top, Ros.space(.s4))
+                    ProcessingStepsView(model: model, meeting: meeting, openTranscript: { tab = .transcript })
+                        .padding(.top, Ros.space(.s5))
+                }
+                if has {
+                    MeetingPeoplePanel(model: model, meeting: meeting, play: { player.play(from: $0) },
+                                       openTranscript: { tab = .transcript })
+                        .padding(.top, Ros.space(.s5))
                 }
             }
         }
     }
 
-    @ViewBuilder private func actions(has: Bool, summary: Summary?) -> some View {
-        let list = PageActions.list(hasTranscript: has, hasSummary: summary != nil,
-                                    isProcessing: model.processingIDs.contains(meeting.id))
-        FlowLayout(spacing: Ros.space(.s5), lineSpacing: Ros.space(.s2)) {
-            ForEach(list, id: \.kind) { a in
-                Group {
-                    switch a.kind {
-                    case .summarizeAgain:
-                        Menu {
-                            ForEach(model.catalog.all, id: \.id) { t in
-                                Button(t.name) { Task { await model.summarizeAgain(meeting.id, templateID: t.id) } }
-                            }
-                        } label: {
-                            Label { Text(a.title) } icon: { GlyphIcon(glyph: .summarizeAgain) }
-                        }
-                        .menuStyle(.button).menuIndicator(.visible).fixedSize()
-                    case .copyMarkdown:
-                        Button { copyMarkdown() } label: { Label(a.title, systemImage: "doc.on.doc") }
-                    case .draftFollowUp:
-                        Button { followUp = true } label: {
-                            Label { Text(a.title) } icon: { GlyphIcon(glyph: .draftFollowUp) }
-                        }
-                    case .showInFinder:
-                        Button { showInFinder(model, meeting.id) } label: { Label(a.title, systemImage: "folder") }
+    private func toast(_ t: SpeakerFixToast) -> some View {
+        HStack(spacing: Ros.space(.s3)) {
+            Text(t.count == 1 ? "1 line is now \(t.name)." : "\(t.count) lines are now \(t.name).").rosText(.m)
+            Button("Summarise again") {
+                fixToast = nil
+                Task { await model.summarizeAgain(meeting.id, templateID: meeting.templateID) }
+            }
+            .buttonStyle(QuietButtonStyle(ink: .accent, size: .m))
+            .disabled(model.processingIDs.contains(meeting.id))
+            .help("Names already show in the summary. Summarise again only if what was said should be read differently.")
+            Button { fixToast = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(QuietButtonStyle(size: .s))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, Ros.space(.s4)).padding(.vertical, Ros.space(.s2))
+        .background(Color.ros(.raised), in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Color.ros(.line), lineWidth: Theme.Stroke.hairline))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        .padding(.bottom, Ros.space(.s5))
+        .task(id: t) {
+            try? await Task.sleep(for: .seconds(12))
+            if fixToast == t { fixToast = nil }
+        }
+    }
+
+    /// The page's actions, as the ⋯ toolbar menu. Their shortcuts are in the
+    /// Meeting menu (MeetingCommands.swift).
+    @ViewBuilder private func moreMenu(has: Bool, summary: Summary?) -> some View {
+        let busy = model.processingIDs.contains(meeting.id)
+        Menu {
+            Button("Copy Markdown") { copyMarkdown() }.disabled(summary == nil)
+            Button("Draft follow-up…") { followUp = true }.disabled(summary == nil)
+            Button("Show in Finder") { showInFinder(model, meeting.id) }
+            Divider()
+            Button("Tag who spoke…") { tagging = true }.disabled(!has)
+            Button("Who was here?…") { Task { await model.reaskWhoWasHere(meeting.id) } }.disabled(busy)
+            Divider()
+            Button("Move to Trash", role: .destructive) { model.moveToTrash(meeting.id) }.disabled(busy)
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .help("More for this meeting")
+    }
+
+    private func meetingActions(has: Bool, summary: Summary?) -> MeetingActions {
+        let busy = model.processingIDs.contains(meeting.id)
+        return MeetingActions(copyMarkdown: summary == nil ? nil : { copyMarkdown() },
+                              draftFollowUp: summary == nil ? nil : { followUp = true },
+                              tagWhoSpoke: has ? { tagging = true } : nil,
+                              whoWasHere: busy ? nil : { Task { await model.reaskWhoWasHere(meeting.id) } },
+                              showInFinder: { showInFinder(model, meeting.id) })
+    }
+
+    /// "↻ Summarise again" at the foot of the summary: the templates, the
+    /// current one ticked, and which model wrote this summary.
+    @ViewBuilder private func summariseAgain(summary: Summary?) -> some View {
+        let has = model.hasTranscript(meeting.id)
+        let busy = model.processingIDs.contains(meeting.id)
+        let current = summary?.templateID ?? meeting.templateID
+        if has, !busy {
+            Menu {
+                ForEach(model.catalog.all, id: \.id) { t in
+                    Button { Task { await model.summarizeAgain(meeting.id, templateID: t.id) } } label: {
+                        if t.id == current { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
                     }
                 }
-                .buttonStyle(QuietButtonStyle(ink: .accent, size: .m))
-                .disabled(a.disabledReason != nil)
-                .help(a.disabledReason ?? a.title)
+                if let m = meeting.summaryModel, !m.isEmpty {
+                    Divider()
+                    Button("Summarised with \(m)") {}.disabled(true)
+                }
+            } label: {
+                Label { Text("Summarise again") } icon: { GlyphIcon(glyph: .summarizeAgain) }
             }
+            .menuStyle(.button).menuIndicator(.visible).fixedSize()
+            .buttonStyle(QuietButtonStyle(ink: .accent, size: .m))
+            .help("Write the summary again, with this or another template")
         }
     }
 
@@ -406,6 +466,23 @@ struct MeetingDetailView: View {
         }
         .padding(Ros.space(.s3))
         .overlay(alignment: .leading) { Rectangle().fill(Color.ros(.badMark)).frame(width: 2) }
+    }
+
+    /// A transcribed meeting whose summary waits for the schedule in Settings.
+    private var waiting: some View {
+        VStack(alignment: .leading, spacing: Ros.space(.s2)) {
+            Text(model.waitReasons[meeting.id] ?? "Checking when to summarise…")
+                .rosText(.m, semibold: true).fixedSize(horizontal: false, vertical: true)
+            Text("The transcript is saved.").rosText(.s, .muted)
+            HStack(spacing: Ros.space(.s2)) {
+                Button("Summarise now") { Task { await model.summarizeAgain(meeting.id, templateID: nil) } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(model.processingIDs.contains(meeting.id))
+                Button("Open Settings") { model.open(.openSettings) }.buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .padding(Ros.space(.s3))
+        .overlay(alignment: .leading) { Rectangle().fill(Color.ros(.line)).frame(width: 2) }
     }
 
     /// A clicked time opens the transcript there and plays from it.
@@ -521,7 +598,8 @@ struct SummaryPageView: View {
                     }
                 }
             }
-        } else {
+        } else if meeting.status != .transcribing, meeting.status != .summarizing {
+            // While Matu works, the steps above say so; "No summary yet" would repeat it.
             Text(meeting.status == .ready ? "No summary file was found for this meeting." : "No summary yet.")
                 .rosText(.m, .muted)
         }
@@ -577,11 +655,24 @@ struct SummaryPageView: View {
             VStack(alignment: .leading, spacing: Ros.space(.s1)) {
                 Text(l.text).rosText(.m, isDone ? .muted : .text).strikethrough(isDone)
                     .textSelection(.enabled)
-                if let o = l.owner {
-                    Text(o).rosText(.s, .muted)
-                }
+                if let o = l.owner { ownerChip(o) }
             }
         }
+    }
+
+    /// The owner as a chip: solid if they were ticked as present, dashed
+    /// and marked "?" if the summary named them on its own.
+    private func ownerChip(_ owner: String) -> some View {
+        let present = Roster.people(of: meeting, in: model.personas.book).map(\.name)
+        let sure = ActionItemOwner.isConfirmed(owner, present: present)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.small)
+        return Text(sure ? owner : "\(owner)?").rosText(.s, sure ? .text : .muted)
+            .padding(.horizontal, Ros.space(.s2)).padding(.vertical, 1)
+            .background(sure ? Color.ros(.raised) : .clear, in: shape)
+            .overlay(shape.stroke(Color.ros(.line),
+                                  style: StrokeStyle(lineWidth: Theme.Stroke.hairline, dash: sure ? [] : [3, 2])))
+            .help(sure ? "Owner: \(owner)" : "The summary named \(owner), who is not ticked in Who was here?")
+            .accessibilityLabel(sure ? "Owner \(owner)" : "Owner \(owner), not confirmed")
     }
 
     private func reading(_ text: String, _ size: Theme.TypeSize) -> some View {
@@ -675,7 +766,13 @@ struct ScreenplayView: View {
     let model: AppModel
     let meeting: Meeting
     let player: AudioPlayback
+    /// Called after an inline fix: how many lines, and the new name.
+    var onFixed: (Int, String) -> Void = { _, _ in }
     @ViewState private var find = ""
+    /// The labelled line whose "Who said this?" popover is open.
+    @ViewState private var fixing: Int?
+    @ViewState private var alsoSameVoice = false
+    @ViewState private var newPerson = ""
     @AppStorage("nameOtherPerson") private var nameOtherPerson = true
     @ViewState private var renameSpeaker: Speaker?
     @ViewState private var newName = ""
@@ -689,6 +786,8 @@ struct ScreenplayView: View {
                                                lineNames: model.lineNames(meeting, segments: segments, base: names),
                                                query: find)
         let lines = Screenplay.lines(rows, filtered: !find.trimmingCharacters(in: .whitespaces).isEmpty)
+        let shownNames = model.lineNames(meeting, segments: segments, base: names)
+        let guessed = model.guessedLines(meeting, segments: segments)
         // No line is "being played" when there is no audio to play.
         let playing = player.hasAudio ? TranscriptPresentation.segmentIndex(at: player.position, in: segments) : nil
         VStack(alignment: .leading, spacing: Ros.space(.s5)) {
@@ -706,7 +805,8 @@ struct ScreenplayView: View {
                 ScrollViewReader { proxy in
                     LazyVStack(alignment: .leading, spacing: Ros.space(.s1)) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                            lineView(line, segments: segments, playing: playing).id(i)
+                            lineView(line, segments: segments, playing: playing,
+                                     context: FixContext(lines: lines, names: shownNames, guessed: guessed)).id(i)
                         }
                     }
                     .onChange(of: playing) {
@@ -728,7 +828,15 @@ struct ScreenplayView: View {
         }
     }
 
-    @ViewBuilder private func lineView(_ line: ScreenplayLine, segments: [TranscriptSegment], playing: Int?) -> some View {
+    /// What a speaker label needs to offer a fix.
+    struct FixContext {
+        let lines: [ScreenplayLine]
+        let names: [String]
+        let guessed: Set<Int>
+    }
+
+    @ViewBuilder private func lineView(_ line: ScreenplayLine, segments: [TranscriptSegment], playing: Int?,
+                                       context: FixContext) -> some View {
         switch line {
         case .marker(let t, let label):
             MarginRow(time: t, jumpTo: { player.play(from: $0) }) {
@@ -747,16 +855,7 @@ struct ScreenplayView: View {
             MarginRow(time: speaker == nil ? nil : t, jumpTo: { player.play(from: $0) }) {
                 VStack(alignment: .leading, spacing: Ros.space(.s1)) {
                     if let speaker {
-                        Text(speaker.uppercased())
-                            .font(Ros.font(.xs, semibold: true))
-                            .tracking(Theme.tracking * Theme.TypeSize.xs.points)
-                            .foregroundStyle(Color.ros(isMe ? .focusInk : .muted))
-                            .help("Right-click to rename this speaker in this meeting")
-                            .contextMenu {
-                                if idx < segments.count {
-                                    Button("Rename speaker…") { newName = speaker; renameSpeaker = segments[idx].speaker }
-                                }
-                            }
+                        speakerLabel(speaker, index: idx, isMe: isMe, segments: segments, context: context)
                     }
                     Text(text).rosText(.m)
                         .lineSpacing(Theme.TypeSize.m.points * (Theme.readingLineHeight - 1.2))
@@ -764,6 +863,7 @@ struct ScreenplayView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .onTapGesture(count: 2) { player.play(from: t) }
                         .accessibilityHint("Double-click to play from here")
+                        .accessibilityAction(named: "Play from here") { player.play(from: t) }
                 }
                 .padding(.vertical, Ros.space(.s1)).padding(.horizontal, Ros.space(.s2))
                 .background(idx == playing ? Color.ros(.highlight) : Color.clear,
@@ -772,6 +872,108 @@ struct ScreenplayView: View {
             }
             .padding(.top, speaker == nil ? 0 : Ros.space(.s3))
         }
+    }
+
+    /// The speaker name above a run of lines. Clicking it asks "Who said
+    /// this?" for the run; a guessed name is underlined with dots.
+    private func speakerLabel(_ speaker: String, index idx: Int, isMe: Bool, segments: [TranscriptSegment],
+                              context: FixContext) -> some View {
+        let isGuess = context.guessed.contains(idx)
+        return Button {
+            alsoSameVoice = false
+            newPerson = ""
+            fixing = idx
+        } label: {
+            Text(speaker.uppercased())
+                .font(Ros.font(.xs, semibold: true))
+                .tracking(Theme.tracking * Theme.TypeSize.xs.points)
+                .foregroundStyle(Color.ros(isMe ? .focusInk : .muted))
+                .overlay(alignment: .bottom) {
+                    if isGuess {
+                        Line().stroke(Color.ros(.muted), style: StrokeStyle(lineWidth: 1, dash: [1, 2]))
+                            .frame(height: 1).offset(y: 2)
+                    }
+                }
+                .frame(minHeight: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isGuess ? "Matu's guess from an earlier voice sample. Click to fix who said this."
+                      : "Click to fix who said this. Right-click to rename the speaker in this meeting.")
+        .accessibilityLabel(isGuess ? "\(speaker), guessed" : speaker)
+        .accessibilityHint("Choose who said these lines")
+        .contextMenu {
+            if idx < segments.count {
+                Button("Rename speaker…") { newName = speaker; renameSpeaker = segments[idx].speaker }
+            }
+        }
+        .popover(isPresented: Binding(get: { fixing == idx }, set: { if !$0 { fixing = nil } }), arrowEdge: .bottom) {
+            fixPopover(idx, segments: segments, context: context)
+        }
+    }
+
+    private func fixPopover(_ idx: Int, segments: [TranscriptSegment], context: FixContext) -> some View {
+        let run = SpeakerFix.run(startingAt: idx, in: context.lines)
+        let lv = LineVoices(transcript: segments, voices: model.meetingVoices(meeting.id))
+        let same = SpeakerFix.sameVoice(as: idx, transcript: segments, voices: lv, names: context.names)
+        let extra = same.filter { !run.contains($0) }
+        let voiceName = lv.voice(ofLine: idx).flatMap { lv.label(of: $0) }
+            ?? (context.names.indices.contains(idx) ? context.names[idx] : "this voice")
+        let choices = SpeakerFix.choices(present: Roster.people(of: meeting, in: model.personas.book).map(\.id),
+                                         book: model.personas.book)
+        let first = run.first.flatMap { segments.indices.contains($0) ? segments[$0].start : nil } ?? 0
+        let last = run.last.flatMap { segments.indices.contains($0) ? segments[$0].start : nil } ?? first
+        let apply: (Persona) -> Void = { p in
+            let lines = alsoSameVoice ? Array(Set(run + extra)).sorted() : run
+            if model.tagLines(lines, as: p.id, meetingID: meeting.id) { onFixed(lines.count, p.name) }
+            fixing = nil
+        }
+        return VStack(alignment: .leading, spacing: Ros.space(.s2)) {
+            Text("Who said this?").rosText(.m, semibold: true)
+            Text(run.count == 1 ? "1 line at \(TimeFormat.clock(first))"
+                 : "\(run.count) lines from \(TimeFormat.clock(first)) to \(TimeFormat.clock(last))")
+                .rosText(.s, .muted)
+            if !choices.present.isEmpty {
+                Text("In this meeting").rosText(.xs, .muted, semibold: true).padding(.top, Ros.space(.s1))
+                ForEach(Array(choices.present.prefix(9).enumerated()), id: \.element.id) { n, p in
+                    Button { apply(p) } label: {
+                        HStack {
+                            Text(p.name).rosText(.m)
+                            Spacer()
+                            Text("\(n + 1)").rosText(.xs, .muted).monospacedDigit()
+                        }
+                        .frame(minHeight: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(KeyEquivalent(Character("\(n + 1)")), modifiers: [])
+                }
+            }
+            if !choices.others.isEmpty {
+                Menu("Others in People") {
+                    ForEach(choices.others, id: \.id) { p in Button(p.name) { apply(p) } }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+            }
+            HStack(spacing: Ros.space(.s1)) {
+                TextField("New person…", text: $newPerson).textFieldStyle(.roundedBorder)
+                    .onSubmit { addAndApply(apply) }
+                Button("Add") { addAndApply(apply) }
+                    .disabled(newPerson.allSatisfy(\.isWhitespace))
+            }
+            if !extra.isEmpty {
+                Toggle("Also the \(extra.count) other \(extra.count == 1 ? "line" : "lines") in \(voiceName)", isOn: $alsoSameVoice)
+                    .toggleStyle(.checkbox).rosText(.s)
+                    .padding(.top, Ros.space(.s1))
+            }
+        }
+        .padding(Ros.space(.s4))
+        .frame(width: 280)
+    }
+
+    private func addAndApply(_ apply: (Persona) -> Void) {
+        let name = newPerson.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let id = model.personas.book.persona(named: name)?.id ?? model.addPersona(name: name)
+        if let id, let p = model.personas.book.persona(id) { apply(p) }
     }
 }
 
@@ -987,5 +1189,67 @@ struct FilterBar: View {
         .background(Color.ros(.band), in: RoundedRectangle(cornerRadius: Theme.Radius.small))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Show")
+    }
+}
+
+/// A horizontal line across its frame, for the dotted underline of a
+/// guessed speaker name.
+private struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return p
+    }
+}
+
+/// The note after an inline speaker fix, with the way to summarise again.
+struct SpeakerFixToast: Equatable {
+    let count: Int
+    let name: String
+}
+
+/// The library with no meeting open: what to do next, not just "nothing
+/// selected". The record buttons are the menu bar's, so the filled one and
+/// its shortcut follow the same call-app detection.
+struct EmptyLibraryDetail: View {
+    let model: AppModel
+    let importFile: () -> Void
+
+    var body: some View {
+        let buttons = RecordChoice.buttons(runningCallApps: model.runningCallApps.map(\.name))
+        VStack(spacing: Ros.space(.s4)) {
+            VStack(spacing: Ros.space(.s1)) {
+                Text(model.listing.meetings.isEmpty ? "Record your first meeting" : "Pick a meeting, or record one")
+                    .rosText(.l, semibold: true)
+                Text("Recordings stay on this Mac.").rosText(.m, .muted)
+            }
+            VStack(spacing: Ros.space(.s2)) {
+                ForEach(buttons, id: \.mode) { b in
+                    let label = HStack(spacing: Ros.space(.s2)) {
+                        GlyphIcon(glyph: b.mode == .call ? .recordCall : .recordInPerson, size: Theme.Icon.button)
+                        Text(b.title)
+                        Spacer()
+                        if let k = b.shortcut { Text(k).font(Ros.font(.s)) }
+                    }
+                    .frame(width: 240)
+                    let action: () -> Void = {
+                        Task { await model.startRecording(mode: b.mode, callApp: nil, templateID: nil) }
+                    }
+                    Group {
+                        if b.isDetected {
+                            Button(action: action) { label }.buttonStyle(PrimaryButtonStyle())
+                        } else {
+                            Button(action: action) { label }.buttonStyle(OutlineButtonStyle())
+                        }
+                    }
+                    .disabled(model.recorder.phase != .idle)
+                    .help(b.detail)
+                }
+            }
+            Button("Import a file…", action: importFile)
+                .buttonStyle(QuietButtonStyle(ink: .accent, size: .m))
+        }
+        .padding(Ros.space(.s6))
     }
 }

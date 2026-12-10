@@ -64,24 +64,24 @@ behaviour you could point to in the app. Work is tracked as GitHub issues on
 this repository; an issue for a block lists its behaviours, its guards and the
 test that covers each. The table below lists the blocks.
 
-| Block                     | Layer   | What it does                                                       |
-| ------------------------- | ------- | ------------------------------------------------------------------ |
-| Models and `meeting.json` | core    | Meeting metadata, status, IDs, on-disk encoding                    |
-| Transcript merge          | core    | Interleave Me / Others segments by time; drop mic echo duplicates  |
-| Notes alignment           | core    | Attach each typed note line and Mark to its time in the transcript |
-| Chunking                  | core    | Split long transcripts to fit the model's context, with overlap    |
-| Prompt builder            | core    | Template + notes + transcript chunk → chat messages                |
-| Chat model client         | adapter | `/v1/models`, `/v1/chat/completions`, `<think>` stripping, errors  |
-| Model loader              | adapter | Load the model with the planned context, unload it after           |
-| Summary parser / renderer | core    | Model output → validated sections → `summary.md`                   |
-| Meeting store             | core    | Folder layout, atomic writes, listing, retention                   |
-| Pipeline                  | core    | Status transitions: recording → transcribing → summarising → ready |
-| Search                    | core    | Search across all meetings' transcripts, notes and summaries       |
-| Calendar matching         | core    | Pick the event for a recording; title, attendees, template         |
-| Audio capture             | adapter | Mic and call audio to separate files, levels, pause                |
-| Transcriber               | adapter | On-device speech per track, with timestamps                        |
-| MCP server                | adapter | Read-only access to meetings for AI tools                          |
-| App screens               | app     | Recorder/notepad, library, transcript, settings                    |
+| Block                     | Layer   | What it does                                                                                |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| Models and `meeting.json` | core    | Meeting metadata, status, IDs, on-disk encoding                                             |
+| Transcript merge          | core    | Interleave Me / Others segments by time; drop mic echo duplicates                           |
+| Notes alignment           | core    | Attach each typed note line and Mark to its time in the transcript                          |
+| Chunking                  | core    | Split long transcripts to fit the model's context, with overlap                             |
+| Prompt builder            | core    | Template + notes + transcript chunk → chat messages                                         |
+| Chat model client         | adapter | `/v1/models`, `/v1/chat/completions`, `<think>` stripping, errors                           |
+| Model loader              | adapter | Load the model with the planned context, unload it after                                    |
+| Summary parser / renderer | core    | Model output → validated sections → `summary.md`                                            |
+| Meeting store             | core    | Folder layout, atomic writes, listing, retention                                            |
+| Pipeline                  | core    | Status transitions: recording → transcribing → (waiting to summarise) → summarising → ready |
+| Search                    | core    | Search across all meetings' transcripts, notes and summaries                                |
+| Calendar matching         | core    | Pick the event for a recording; title, attendees, template                                  |
+| Audio capture             | adapter | Mic and call audio to separate files, levels, pause                                         |
+| Transcriber               | adapter | On-device speech per track, with timestamps                                                 |
+| MCP server                | adapter | Read-only access to meetings for AI tools                                                   |
+| App screens               | app     | Recorder/notepad, library, transcript, settings                                             |
 
 Build order follows the pipeline: core blocks first (they need nothing else),
 then adapters, then the app. The first end-to-end milestone is **import an audio
@@ -119,16 +119,17 @@ up front means they test the design you imagined, not the one the code needed.
 The failure this app must not have is one that exits normally with plausible but
 wrong output. Each of these is a guard with its own test:
 
-| Situation                                     | Required behaviour                                                            |
-| --------------------------------------------- | ----------------------------------------------------------------------------- |
-| Model server unreachable                      | Transcript is saved; status `failed` with the reason; "Summarise again" works |
-| Chosen model not in the server's `/v1/models` | Error naming the model; never silently use another model                      |
-| Screen-audio permission missing in call mode  | Refuse to start, or warn and record; never silently record mic only as a call |
-| Speech model not installed for the language   | Error offering the download; never fall back to another language              |
-| Audio with no speech                          | "No speech found"; no empty or invented summary                               |
-| Model output missing required sections        | Retry once, then fail with the raw output kept; never save a partial summary  |
-| Disk write fails while recording              | Stop with an error; never keep "recording" with nothing being written         |
-| Context window overflow                       | Chunk; never truncate the transcript silently                                 |
+| Situation                                     | Required behaviour                                                                      |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Model server unreachable                      | Transcript is saved; status `failed` with the reason; "Summarise again" works           |
+| Summary schedule says not now                 | Transcript is saved; status waiting to summarise with the reason; "Summarise now" works |
+| Chosen model not in the server's `/v1/models` | Error naming the model; never silently use another model                                |
+| Screen-audio permission missing in call mode  | Refuse to start, or warn and record; never silently record mic only as a call           |
+| Speech model not installed for the language   | Error offering the download; never fall back to another language                        |
+| Audio with no speech                          | "No speech found"; no empty or invented summary                                         |
+| Model output missing required sections        | Retry once, then fail with the raw output kept; never save a partial summary            |
+| Disk write fails while recording              | Stop with an error; never keep "recording" with nothing being written                   |
+| Context window overflow                       | Chunk; never truncate the transcript silently                                           |
 
 ## 5. Test tiers
 

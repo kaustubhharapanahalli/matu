@@ -30,11 +30,13 @@ public struct AppleSpeechTranscriber: SpeechTranscribing {
     ///   - file: A track written by the recorder or by `AudioImport`.
     ///   - speaker: The label for every segment.
     ///   - locale: The meeting's language.
+    ///   - splitAt: Where the speaker changes; see ``TranscriptSegmentBuilder``.
     /// - Returns: Segments in time order, in seconds from the start of `file`.
     /// - Throws: `TranscriptionError.unreadableAudio`,
     ///   `.unsupportedLocale` or `.modelNotInstalled`; errors from the
     ///   analyzer are passed on otherwise.
-    public func transcribe(file: URL, speaker: Speaker, locale: Locale) async throws -> [TranscriptSegment] {
+    public func transcribe(file: URL, speaker: Speaker, locale: Locale,
+                           splitAt: [Double]) async throws -> [TranscriptSegment] {
         let audio: AVAudioFile
         do {
             audio = try AVAudioFile(forReading: file)
@@ -61,7 +63,7 @@ public struct AppleSpeechTranscriber: SpeechTranscribing {
                 await analyzer.cancelAndFinishNow()
             }
             let results = try await collected
-            return TranscriptSegmentBuilder.segments(from: results, speaker: speaker, policy: policy)
+            return TranscriptSegmentBuilder.segments(from: results, speaker: speaker, policy: policy, splitAt: splitAt)
         } catch {
             await analyzer.cancelAndFinishNow()
             throw Self.mapped(error, locale: locale)

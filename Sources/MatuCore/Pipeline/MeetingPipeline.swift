@@ -115,20 +115,27 @@ public final class MeetingPipeline: Sendable {
     /// - Parameters:
     ///   - id: The meeting to process.
     ///   - settings: Model, context size, language and default template.
+    ///   - shouldSummarize: Asked once the transcript is saved. `false`
+    ///     ends the run in `waitingToSummarize` without loading the model;
+    ///     ``summarizeAgain(id:settings:templateID:onUpdate:)`` finishes it
+    ///     later. By default the summary follows at once.
     ///   - onUpdate: Called after each status change has been saved.
-    /// - Returns: The meeting as saved at the end: `ready` or `failed`.
+    /// - Returns: The meeting as saved at the end: `ready`,
+    ///   `waitingToSummarize` or `failed`.
     /// - Throws: `StoreError` when the meeting cannot be read or written;
     ///   ``PipelineError/alreadyRunning(id:)`` when a run for it is in
     ///   progress; `CancellationError` when the task is cancelled (the
     ///   meeting is first marked failed).
     @discardableResult
     public func process(id: String, settings: PipelineSettings,
+                        shouldSummarize: @escaping @Sendable () async -> Bool = { true },
                         onUpdate: @escaping @Sendable (Meeting) -> Void = { _ in }) async throws -> Meeting {
         try claim(id)
         defer { release(id) }
         var meeting = try store.load(id: id)
         return try await guarded(&meeting, settings: settings, onUpdate: onUpdate) { m in
-            try await self.transcribeAndSummarize(&m, settings: settings, onUpdate: onUpdate)
+            try await self.transcribeAndSummarize(&m, settings: settings, shouldSummarize: shouldSummarize,
+                                                  onUpdate: onUpdate)
         }
     }
 
@@ -206,7 +213,7 @@ public final class MeetingPipeline: Sendable {
                     : "Recording was interrupted; no audio was saved"
             case .transcribing, .summarizing:
                 meeting.errorMessage = "Interrupted; run again"
-            case .ready, .failed:
+            case .ready, .failed, .waitingToSummarize:
                 continue
             }
             meeting.status = .failed
@@ -286,6 +293,7 @@ public final class MeetingPipeline: Sendable {
     }
 
     private func transcribeAndSummarize(_ meeting: inout Meeting, settings: PipelineSettings,
+                                        shouldSummarize: @Sendable () async -> Bool,
                                         onUpdate: @Sendable (Meeting) -> Void) async throws {
         try setStatus(.transcribing, &meeting, onUpdate: onUpdate)
         let id = meeting.id
@@ -297,6 +305,7 @@ public final class MeetingPipeline: Sendable {
             throw RunFailure("The microphone recording (mic.caf) is missing, so there is nothing to transcribe.")
         }
         let transcript: [TranscriptSegment]
+        let voices: MeetingVoices?
         switch meeting.mode {
         case .call:
             let system = try store.url(for: .systemAudio, meetingID: id)
@@ -304,17 +313,23 @@ public final class MeetingPipeline: Sendable {
                 throw RunFailure("The call's system audio (system.caf) is missing. A call is never transcribed "
                                  + "from the microphone alone, because it would leave out everyone else.")
             }
-            async let me = transcribe(mic, speaker: .me, locale: locale)
-            async let others = transcribe(system, speaker: .others, locale: locale)
-            let (meSegments, otherSegments) = try await (me, others)
+            // One track after the other, not both at once: the run takes
+            // longer, but the Mac carries half the load and stays usable for
+            // the user's other work.
+            // Voices first, so each line can be cut where the speaker changes.
+            voices = try await profileVoices(meeting)
+            let meSegments = try await transcribe(mic, speaker: .me, locale: locale)
+            let otherSegments = try await transcribe(system, speaker: .others, locale: locale,
+                                                     splitAt: Self.changes(in: voices, track: .others))
             transcript = try TranscriptMerger.validated(mic: meSegments, system: otherSegments)
         case .inPerson, .imported:
-            let room = try await transcribe(mic, speaker: .room, locale: locale)
+            voices = try await profileVoices(meeting)
+            let room = try await transcribe(mic, speaker: .room, locale: locale,
+                                            splitAt: Self.changes(in: voices, track: .room))
             transcript = try TranscriptMerger.validated(mic: room, system: [])
         }
 
         try store.saveTranscript(transcript, id: id)
-        let voices = try await profileVoices(meeting)
         let speakers = try speakers(of: meeting, transcript: transcript, voices: voices)
         try store.writeText(transcriptMarkdown(meeting, transcript, speakers), to: .transcriptMarkdown, id: id)
         if meeting.duration <= 0 {
@@ -322,6 +337,10 @@ public final class MeetingPipeline: Sendable {
             try store.save(meeting)
         }
         guard Self.hasSpeech(transcript) else { throw RunFailure(Self.noSpeech) }
+        guard await shouldSummarize() else {
+            try setStatus(.waitingToSummarize, &meeting, onUpdate: onUpdate)
+            return
+        }
         try await summarize(&meeting, transcript: transcript, speakers: speakers, settings: settings, onUpdate: onUpdate)
     }
 
@@ -332,14 +351,12 @@ public final class MeetingPipeline: Sendable {
     private func profileVoices(_ meeting: Meeting) async throws -> MeetingVoices? {
         guard let profiler = voiceProfiler else { return nil }
         let (track, file): (Speaker, MeetingFile) = meeting.mode == .call ? (.others, .systemAudio) : (.room, .micAudio)
-        // The calendar's attendees exclude the user, who is on the Room track
-        // but not on a call's Others track. An upper bound, not an exact count.
-        let attendees = meeting.attendees?.count ?? 0
-        let hint: Int? = attendees == 0 ? nil : (track == .room ? attendees + 1 : attendees)
+        // Exact when the user said who was there; else the calendar's bound.
+        let count = Roster.voiceCount(for: meeting, track: track)
         var voices = MeetingVoices(model: profiler.modelID, tracks: [], failures: [])
         do {
             let turns = try await profiler.turns(in: try store.url(for: file, meetingID: meeting.id),
-                                                 expectedVoices: hint)
+                                                 voices: count)
             let found = MeetingVoices(model: profiler.modelID, tracks: [TrackVoices(track: track, turns: turns)],
                                       failures: [])
             do {
@@ -387,14 +404,16 @@ public final class MeetingPipeline: Sendable {
                            speakers: (assignments: SpeakerAssignments?, book: PersonaBook, voices: MeetingVoices?),
                            settings: PipelineSettings, onUpdate: @Sendable (Meeting) -> Void) async throws {
         let templateID = meeting.templateID ?? settings.defaultTemplateID
-        guard let template = templates.first(where: { $0.id == templateID }) else {
+        guard let chosen = templates.first(where: { $0.id == templateID }) else {
             let known = templates.map { "\"\($0.id)\"" }.joined(separator: ", ")
             throw RunFailure("The summary template \"\(templateID)\" does not exist (known: \(known)). "
                              + "Choose a template and Summarise again.")
         }
-        let attribution = SpeakerAttribution(transcript: transcript, assignments: speakers.assignments,
-                                             book: speakers.book, baseNames: MeetingTranscript.baseNames(meeting),
-                                             voiceNames: LineVoices(transcript: transcript, voices: speakers.voices).names)
+        // A meeting in a mixed language asks for English notes.
+        let template = TranscriptionLanguage.template(chosen, for: settings.localeIdentifier)
+        let attribution = SpeakerAttribution(meeting: meeting, transcript: transcript,
+                                             assignments: speakers.assignments, book: speakers.book,
+                                             voices: speakers.voices)
         do { try attribution.validate() } catch let problem as PersonaError {
             throw RunFailure("The speaker tags of this meeting cannot be used: \(problem.description)")
         }
@@ -418,17 +437,22 @@ public final class MeetingPipeline: Sendable {
             throw error
         }
         await contextPreparer?.release(model: settings.model, after: .zero)
-        let firstSummary = (try? store.loadSummary(id: meeting.id)) == nil
-        meeting.title = Meeting.titleAfterSummary(meeting, generated: summary.title, firstSummary: firstSummary)
+        meeting.title = Meeting.titleAfterSummary(meeting, generated: summary.title)
         try store.saveSummary(summary, markdown: SummaryRenderer.markdown(summary, title: meeting.title),
                               id: meeting.id)
         meeting.summaryModel = summary.model
         try setStatus(.ready, &meeting, onUpdate: onUpdate)
     }
 
-    private func transcribe(_ file: URL, speaker: Speaker, locale: Locale) async throws -> [TranscriptSegment] {
+    /// Where the voice changes on `track`; none when it was not split into voices.
+    static func changes(in voices: MeetingVoices?, track: Speaker) -> [Double] {
+        VoiceBoundaries.times(in: voices?.turns(on: track) ?? [])
+    }
+
+    private func transcribe(_ file: URL, speaker: Speaker, locale: Locale,
+                            splitAt: [Double] = []) async throws -> [TranscriptSegment] {
         do {
-            return try await transcriber.transcribe(file: file, speaker: speaker, locale: locale)
+            return try await transcriber.transcribe(file: file, speaker: speaker, locale: locale, splitAt: splitAt)
         } catch TranscriptionError.unreadableAudio(let why) {
             throw RunFailure("The audio file \(file.lastPathComponent) could not be read: \(why)")
         }

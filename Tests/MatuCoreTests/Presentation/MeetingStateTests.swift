@@ -14,6 +14,7 @@ struct MeetingStateTests {
         #expect(WorkState.of(P.meeting(status: .transcribing), hasTranscript: false) == .loading("Transcribing…"))
         #expect(WorkState.of(P.meeting(status: .summarizing), hasTranscript: true) == .loading("Summarising…"))
         #expect(WorkState.of(P.meeting(status: .ready), hasTranscript: true) == .done)
+        #expect(WorkState.of(P.meeting(status: .waitingToSummarize), hasTranscript: true) == .pending)
         #expect(WorkState.of(P.meeting(status: .failed, error: "x"), hasTranscript: true) == .error)
         #expect(WorkState.of(P.meeting(status: .failed, error: Self.offline), hasTranscript: true) == .offline)
         #expect(WorkState.running.word == "Recording")

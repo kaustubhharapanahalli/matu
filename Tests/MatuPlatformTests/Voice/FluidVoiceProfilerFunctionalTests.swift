@@ -101,7 +101,7 @@ struct FluidVoiceProfilerFunctionalTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let fixture = try TwoVoiceFixture.build(in: folder)
         let profiler = FluidVoiceProfiler(modelsFolder: modelsFolder)
-        let turns = try await profiler.turns(in: fixture.file, expectedVoices: 2)
+        let turns = try await profiler.turns(in: fixture.file, voices: .atMost(2))
 
         for t in turns {
             print(String(format: "[voice] %6.2f–%6.2f s  cluster %d", t.start, t.end, t.cluster))
@@ -136,8 +136,8 @@ struct FluidVoiceProfilerFunctionalTests {
         let folder = Fixtures.temporaryFolder("voice-det")
         defer { try? FileManager.default.removeItem(at: folder) }
         let fixture = try TwoVoiceFixture.build(in: folder)
-        let a = try await FluidVoiceProfiler(modelsFolder: modelsFolder).turns(in: fixture.file, expectedVoices: 2)
-        let b = try await FluidVoiceProfiler(modelsFolder: modelsFolder).turns(in: fixture.file, expectedVoices: 2)
+        let a = try await FluidVoiceProfiler(modelsFolder: modelsFolder).turns(in: fixture.file, voices: .atMost(2))
+        let b = try await FluidVoiceProfiler(modelsFolder: modelsFolder).turns(in: fixture.file, voices: .atMost(2))
         #expect(a.map(\.cluster) == b.map(\.cluster))
         #expect(a.map(\.start) == b.map(\.start))
         #expect(a.map(\.end) == b.map(\.end))
@@ -158,7 +158,7 @@ struct FluidVoiceProfilerFunctionalTests {
             buffer.frameLength = buffer.frameCapacity
             try writer.write(from: buffer)
         }
-        let turns = try await FluidVoiceProfiler(modelsFolder: modelsFolder).turns(in: url, expectedVoices: nil)
+        let turns = try await FluidVoiceProfiler(modelsFolder: modelsFolder).turns(in: url, voices: .unknown)
         #expect(turns.isEmpty)
     }
 }

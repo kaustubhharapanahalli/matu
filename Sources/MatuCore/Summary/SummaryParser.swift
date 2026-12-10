@@ -60,7 +60,7 @@ public enum SummaryParser {
         }
         let filled = notes.enumerated().map { i, note in FilledNote(note: note, detail: details[i] ?? "") }
 
-        let topics = try payload.topics.map { t in
+        let topics = Self.inTimeOrder(try payload.topics.map { t in
             SummaryTopic(title: trim(t.title), time: try seconds(t.time, duration: duration),
                          summary: trim(t.summary ?? ""),
                          points: try (t.points ?? []).map { p in
@@ -68,7 +68,7 @@ public enum SummaryParser {
                              return SummaryPoint(label: label.isEmpty ? nil : label, text: trim(p.text),
                                                  time: try seconds(p.time, duration: duration))
                          })
-        }
+        })
         let people = (payload.people ?? []).compactMap { p -> SummaryPerson? in
             let name = trim(p.name)
             return name.isEmpty ? nil : SummaryPerson(name: name, role: trim(p.role ?? ""))
@@ -77,6 +77,21 @@ public enum SummaryParser {
         return Summary(templateID: template.id, title: trim(payload.title ?? ""),
                        overview: trim(payload.overview), people: people, topics: topics,
                        sections: sections, filledNotes: filled, model: model)
+    }
+
+    /// Topics sorted by start time. A topic without a time keeps its place
+    /// after the timed topic it followed, and untimed topics before any timed
+    /// one stay first; ties keep the model's order.
+    ///
+    /// Why: models sometimes list a late subject first (seen on a meeting of
+    /// 8 December 2026), and the summary page reads as the meeting's story.
+    static func inTimeOrder(_ topics: [SummaryTopic]) -> [SummaryTopic] {
+        var anchor = -Double.infinity
+        let keyed = topics.enumerated().map { i, t -> (key: Double, index: Int, topic: SummaryTopic) in
+            if let time = t.time { anchor = time }
+            return (anchor, i, t)
+        }
+        return keyed.sorted { $0.key != $1.key ? $0.key < $1.key : $0.index < $1.index }.map(\.topic)
     }
 
     // MARK: - Extraction

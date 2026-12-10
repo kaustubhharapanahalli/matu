@@ -88,13 +88,16 @@ struct FluidVoiceProfilerTests {
         #expect(FluidVoiceProfiler.isInstalled(in: folder))
     }
 
-    @Test("Guard: a speaker-count hint below one is refused", arguments: [0, -3])
+    @Test("Guard: a voice count below one, exact or upper bound, is refused", arguments: [0, -3])
     func guardBadHint(hint: Int) async throws {
         let folder = Fixtures.temporaryFolder("voice-hint")
         let audio = try VoiceTestFiles.tone(seconds: 1, in: folder)
         let profiler = FluidVoiceProfiler(modelsFolder: folder)
         await #expect(throws: VoiceProfilingError.invalidExpectedVoices(hint)) {
-            _ = try await profiler.turns(in: audio, expectedVoices: hint)
+            _ = try await profiler.turns(in: audio, voices: .atMost(hint))
+        }
+        await #expect(throws: VoiceProfilingError.invalidExpectedVoices(hint)) {
+            _ = try await profiler.turns(in: audio, voices: .exactly(hint))
         }
     }
 
@@ -103,7 +106,7 @@ struct FluidVoiceProfilerTests {
         let folder = Fixtures.temporaryFolder("voice-noaudio")
         let profiler = FluidVoiceProfiler(modelsFolder: folder)
         await #expect {
-            _ = try await profiler.turns(in: folder.appendingPathComponent("none.caf"), expectedVoices: nil)
+            _ = try await profiler.turns(in: folder.appendingPathComponent("none.caf"), voices: .unknown)
         } throws: { error in
             guard case VoiceProfilingError.unreadableAudio(let file, _) = error else { return false }
             return file == "none.caf"
@@ -116,7 +119,7 @@ struct FluidVoiceProfilerTests {
         let url = folder.appendingPathComponent("system.caf")
         try Data("not audio at all".utf8).write(to: url)
         await #expect {
-            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: url, expectedVoices: 2)
+            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: url, voices: .atMost(2))
         } throws: { error in
             guard case VoiceProfilingError.unreadableAudio(let file, _) = error else { return false }
             return file == "system.caf"
@@ -128,7 +131,7 @@ struct FluidVoiceProfilerTests {
         let folder = Fixtures.temporaryFolder("voice-emptyaudio")
         let audio = try VoiceTestFiles.tone(seconds: 0, in: folder, name: "mic.wav")
         await #expect(throws: VoiceProfilingError.emptyAudio(file: "mic.wav")) {
-            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: audio, expectedVoices: nil)
+            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: audio, voices: .unknown)
         }
     }
 
@@ -141,7 +144,7 @@ struct FluidVoiceProfilerTests {
         await #expect(throws: VoiceProfilingError.modelMissing(
             folder: folder.path,
             missing: ["Segmentation.mlmodelc", "FBank.mlmodelc", "PldaRho.mlmodelc", "plda-parameters.json"])) {
-            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: audio, expectedVoices: nil)
+            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: audio, voices: .unknown)
         }
         let after = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         #expect(after == ["Embedding.mlmodelc", "tone.wav"])
@@ -152,7 +155,7 @@ struct FluidVoiceProfilerTests {
         let folder = try VoiceTestFiles.hollowModels(in: Fixtures.temporaryFolder("voice-hollowload"))
         let audio = try VoiceTestFiles.tone(seconds: 1, in: folder)
         await #expect {
-            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: audio, expectedVoices: nil)
+            _ = try await FluidVoiceProfiler(modelsFolder: folder).turns(in: audio, voices: .unknown)
         } throws: { error in
             guard case VoiceProfilingError.modelLoadFailed(let name, _) = error else { return false }
             return name == "Segmentation.mlmodelc"
@@ -181,12 +184,14 @@ struct FluidVoiceProfilerTests {
         }
     }
 
-    @Test("The hint becomes an upper bound on the speaker count; no hint leaves the count free")
+    @Test("An upper bound sets the most speakers, an exact count the number, and no count leaves it free")
     func hintMapsToMaxSpeakers() {
-        let free = FluidVoiceProfiler.configuration(expectedVoices: nil).clustering
+        let free = FluidVoiceProfiler.configuration(voices: .unknown).clustering
         #expect(free.maxSpeakers == nil && free.minSpeakers == nil && free.numSpeakers == nil)
-        let bounded = FluidVoiceProfiler.configuration(expectedVoices: 4).clustering
+        let bounded = FluidVoiceProfiler.configuration(voices: .atMost(4)).clustering
         #expect(bounded.maxSpeakers == 4 && bounded.minSpeakers == nil && bounded.numSpeakers == nil)
+        let exact = FluidVoiceProfiler.configuration(voices: .exactly(3)).clustering
+        #expect(exact.numSpeakers == 3 && exact.minSpeakers == nil && exact.maxSpeakers == nil)
     }
 
     @Test("Turns that round to no samples are dropped before embedding")

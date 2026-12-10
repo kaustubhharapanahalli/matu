@@ -38,18 +38,25 @@ struct MatuApp: App {
                 .frame(minWidth: 820, minHeight: 520)
         }
         .defaultSize(width: 1040, height: 680)
+        .commands { MeetingCommands() }
 
         Window("Settings", id: "settings") {
             SettingsView(model: model)
-                .frame(minWidth: 560, minHeight: 520)
+                .frame(minWidth: 720, minHeight: 520)
         }
-        .defaultSize(width: 640, height: 760)
+        .defaultSize(width: 820, height: 640)
 
         Window("People", id: "people") {
             PersonasView(model: model)
                 .frame(minWidth: 640, minHeight: 420)
         }
         .defaultSize(width: 760, height: 520)
+
+        Window("Who was here?", id: "roster") {
+            RosterView(model: model)
+                .frame(minWidth: 500, minHeight: 360)
+        }
+        .defaultSize(width: 520, height: 600)
 
         Window("How Matu works", id: "about") {
             HowItWorksView()

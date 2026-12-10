@@ -21,12 +21,12 @@ struct MenuBarView: View {
             }
             VStack(spacing: Ros.space(.s3)) {
                 Rectangle().fill(Color.ros(.line)).frame(height: Theme.Stroke.hairline)
-                HStack(spacing: Ros.space(.s5)) {
-                    Button { open("library") } label: { Label("Library", systemImage: "books.vertical").labelStyle(.iconOnly) }
+                HStack(spacing: Ros.space(.s4)) {
+                    Button { open("library") } label: { Label("Library", systemImage: "books.vertical") }
                         .help("Open the library window")
-                    Button { open("people") } label: { Label("People", systemImage: "person.2").labelStyle(.iconOnly) }
+                    Button { open("people") } label: { Label("People", systemImage: "person.2") }
                         .help("Open People")
-                    Button { open("settings") } label: { Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly) }
+                    Button { open("settings") } label: { Label("Settings", systemImage: "gearshape") }
                         .help("Open Settings")
                     Spacer()
                     Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power").labelStyle(.iconOnly) }
@@ -97,22 +97,33 @@ struct ReadyView: View {
     @ViewState private var callAppID: String = ""
     @ViewState private var templateID: String = ""
     @ViewState private var touched = false
+    /// The calendar event whose line was dismissed this session.
+    @ViewState private var hiddenEvent: String?
 
     var body: some View {
         let buttons = RecordChoice.buttons(runningCallApps: model.runningCallApps.map(\.name))
         VStack(alignment: .leading, spacing: Ros.space(.s4)) {
-            if let match = model.calendarMatch {
-                let l = CalendarCardText.lines(match.event, now: Date(), timeZone: .current)
-                VStack(alignment: .leading, spacing: Ros.space(.s1)) {
-                    Text(l.heading).rosText(.xs, .muted)
-                    Text(match.suggestedTitle).rosText(.m, semibold: true)
-                    Text(l.detail).rosText(.s, .muted)
-                }
-            } else if let issue = model.calendarIssue {
-                CalendarCalloutView(model: model, callout: CalendarCallout.make(issue))
-            }
+            // Recording is why the window is opened, so the buttons come first.
             VStack(spacing: Ros.space(.s2)) {
                 ForEach(buttons, id: \.mode) { b in recordButton(b) }
+            }
+            if let match = model.calendarMatch, hiddenEvent != match.event.id {
+                let l = CalendarCardText.lines(match.event, now: Date(), timeZone: .current)
+                HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s2)) {
+                    Image(systemName: "calendar").foregroundStyle(Color.ros(.muted))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(match.suggestedTitle).rosText(.s, semibold: true).lineLimit(1)
+                        Text("\(l.heading) · \(l.detail)").rosText(.xs, .muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Button { hiddenEvent = match.event.id } label: { Image(systemName: "xmark") }
+                        .buttonStyle(QuietButtonStyle(size: .s))
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                        .help("Hide this line. Matu still titles the recording from this event.")
+                        .accessibilityLabel("Hide calendar event")
+                }
+            } else if model.calendarMatch == nil, let issue = model.calendarIssue {
+                CalendarCalloutView(model: model, callout: CalendarCallout.make(issue))
             }
             VStack(alignment: .leading, spacing: Ros.space(.s2)) {
             if !model.runningCallApps.isEmpty {

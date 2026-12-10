@@ -25,6 +25,12 @@ private func customised() -> AppSettings {
     s.consentMessage = "Recording with {app}, ok {names}?"
     s.keepAudioDays = 30
     s.recogniseVoices = true
+    s.summarySchedule.when = .betweenTimes
+    s.summarySchedule.startMinute = 22 * 60
+    s.summarySchedule.endMinute = 7 * 60
+    s.summarySchedule.waitForMemory = false
+    s.processingPace.mode = .gentle
+    s.processingPace.idleMinutes = 15
     return s
 }
 
@@ -55,14 +61,37 @@ struct SettingsStoreTests {
         let json = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         #expect(json["schemaVersion"] as? Int == SettingsStore.schemaVersion)
         #expect(json["customBaseURL"] as? String == "http://192.168.1.20:8080/v1")
-        // Keys appear in sorted order in the file.
-        let keys = text.split(separator: "\n").compactMap { line -> String? in
-            let t = line.trimmingCharacters(in: .whitespaces)
-            guard t.hasPrefix("\""), let end = t.dropFirst().firstIndex(of: "\"") else { return nil }
-            return String(t[t.index(after: t.startIndex)..<end])
+        // Keys appear in sorted order in the file, at each level of nesting
+        // (the top level, and the processing pace and summary schedule).
+        func keys(indent: Int) -> [String] {
+            text.split(separator: "\n").compactMap { line -> String? in
+                let lead = line.prefix { $0 == " " }.count
+                let t = line.trimmingCharacters(in: .whitespaces)
+                guard lead == indent, t.hasPrefix("\""), let end = t.dropFirst().firstIndex(of: "\"") else { return nil }
+                return String(t[t.index(after: t.startIndex)..<end])
+            }
         }
-        #expect(keys == keys.sorted())
-        #expect(keys.contains("keepAudioDays"))
+        let top = keys(indent: 2)
+        #expect(top == top.sorted())
+        #expect(top.contains("keepAudioDays"))
+        #expect(top.contains("summarySchedule"))
+        #expect(top.contains("processingPace"))
+        // Each nested object on its own: a run of lines at indent 4.
+        var objects: [[String]] = []
+        var inside = false
+        for line in text.split(separator: "\n") {
+            let lead = line.prefix { $0 == " " }.count
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if lead == 2, t.hasSuffix("{") { objects.append([]); inside = true; continue }
+            if lead == 2 { inside = false }
+            if inside, lead == 4, t.hasPrefix("\""), let end = t.dropFirst().firstIndex(of: "\"") {
+                objects[objects.count - 1].append(String(t[t.index(after: t.startIndex)..<end]))
+            }
+        }
+        #expect(objects.count == 2)
+        for o in objects { #expect(o == o.sorted()) }
+        #expect(objects.flatMap { $0 }.contains("startMinute"))
+        #expect(objects.flatMap { $0 }.contains("mode"))
     }
 
     @Test("Determinism: saving the same settings twice gives byte-identical files")
@@ -123,6 +152,28 @@ struct SettingsStoreTests {
         #expect(try SettingsStore(fileURL: settingsFile(root)).load().recogniseVoices == false)
     }
 
+    @Test("Asking who was here after a recording is on by default, an older file gets it, and off round-trips")
+    func askWhoWasHereDefault() throws {
+        #expect(AppSettings().askWhoWasHere == true)
+        let root = try TempRoot()
+        try write(#"{"schemaVersion": 1, "useCalendar": true}"#, to: settingsFile(root))
+        #expect(try SettingsStore(fileURL: settingsFile(root)).load().askWhoWasHere == true)
+        var s = AppSettings()
+        s.askWhoWasHere = false
+        try SettingsStore(fileURL: settingsFile(root)).save(s)
+        #expect(try SettingsStore(fileURL: settingsFile(root)).load().askWhoWasHere == false)
+    }
+
+    @Test("Summaries start right away but wait for free memory by default, and an older file gets that")
+    func summaryScheduleDefault() throws {
+        #expect(AppSettings().summarySchedule == SummarySchedule())
+        #expect(AppSettings().summarySchedule.when == .rightAway)
+        #expect(AppSettings().summarySchedule.waitForMemory)
+        let root = try TempRoot()
+        try write(#"{"schemaVersion": 1, "useCalendar": true}"#, to: settingsFile(root))
+        #expect(try SettingsStore(fileURL: settingsFile(root)).load().summarySchedule == SummarySchedule())
+    }
+
     @Test("Unknown keys are ignored")
     func unknownKeysIgnored() throws {
         let root = try TempRoot()
@@ -155,6 +206,8 @@ struct SettingsStoreTests {
 
     @Test("Guard: a known key with the wrong type throws rather than resetting it",
           arguments: [#"{"contextTokens": "lots"}"#, #"{"serverPreset": "openai"}"#, #"{"recogniseVoices": "yes"}"#,
+                     #"{"summarySchedule": {"when": "sometime"}}"#, #"{"summarySchedule": {"startMinute": 1500}}"#,
+                     #"{"processingPace": {"mode": "fast"}}"#,
                      #"[1, 2]"#])
     func wrongTypeThrows(text: String) throws {
         let root = try TempRoot()

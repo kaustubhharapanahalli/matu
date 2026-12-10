@@ -36,7 +36,7 @@ Answer with ONLY one JSON object: no text before or after it, and no code fences
 {"title": string, "overview": string, "people": [{"name": string, "role": string}], "topics": [{"title": string, "time": "mm:ss", "summary": string, "points": [{"label": string, "text": string, "time": "mm:ss" or null}]}], "sections": [{"title": string, "items": [{"text": string, "time": "mm:ss" or null, "owner": string or null}]}], "filled_notes": [{"index": integer, "detail": string}]}
 
 TITLE
-- "title" names the meeting by its main subjects, such as "Budget review: travel costs, hiring plan, March deadline". Matu uses it only when the meeting has no calendar title.
+- "title" names the meeting by its main subject in at most eight words, such as "Budget review and hiring plan". No names of people unless the meeting is about them. Matu uses it only when the meeting has no calendar title.
 
 OVERVIEW
 - "overview" opens the notes: one or two sentences on who met, why, and the overall outcome.

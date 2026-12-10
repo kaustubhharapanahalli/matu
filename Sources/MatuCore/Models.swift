@@ -69,6 +69,10 @@ public enum MeetingStatus: String, Codable, Sendable {
     case recording
     /// Speech is being turned into text.
     case transcribing
+    /// The transcript is saved; the summary waits for the moment and the
+    /// free memory set in Settings (``SummarySchedule``). Not an interrupted
+    /// run: it survives a quit and is summarised when the schedule allows.
+    case waitingToSummarize
     /// The model is writing the summary.
     case summarizing
     /// The pipeline has finished.
@@ -105,6 +109,10 @@ public struct Meeting: Codable, Identifiable, Hashable, Sendable {
     public var attendees: [String]?
     /// The matched calendar event's id, for provenance. `nil` when none.
     public var calendarEventID: String?
+    /// Who the user said was there ("Who was here?"), as persona ids, the
+    /// user (`me`) first when they were there. `nil` until the user answers;
+    /// skipping the question leaves it `nil`. See ``Roster``.
+    public var present: [String]?
 
     /// Creates a meeting. By default it gets a new id from `makeID(date:)`,
     /// starts in `.recording`, and has no template, attendees or calendar event.
@@ -168,17 +176,18 @@ public struct Meeting: Codable, Identifiable, Hashable, Sendable {
     /// The title a meeting should have once a summary is saved.
     ///
     /// The model's title replaces only a placeholder (see `isPlaceholderTitle`),
-    /// only on the meeting's first summary, and never for a calendar meeting.
-    /// Why: "Summarise again" must not undo a title the user typed after the
-    /// first summary, and a calendar title is the one attendees recognise.
+    /// on every summary including "Summarise again", and never for a calendar
+    /// meeting. Why: a meeting left as "Zoom call" by an earlier version should
+    /// get a real title when summarised again, while a title the user typed is
+    /// not a placeholder and so is never replaced. A calendar title is the one
+    /// attendees recognise.
     /// - Parameters:
     ///   - meeting: The meeting as it is now.
     ///   - generated: The summary's `title`; blank keeps the current title.
-    ///   - firstSummary: True when the meeting had no saved summary before.
     /// - Returns: The title to keep.
-    public static func titleAfterSummary(_ meeting: Meeting, generated: String, firstSummary: Bool) -> String {
+    public static func titleAfterSummary(_ meeting: Meeting, generated: String) -> String {
         let g = generated.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard firstSummary, meeting.calendarEventID == nil, !g.isEmpty,
+        guard meeting.calendarEventID == nil, !g.isEmpty,
               isPlaceholderTitle(meeting.title) else { return meeting.title }
         return g
     }

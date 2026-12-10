@@ -12,9 +12,63 @@ struct SettingsView: View {
     @ViewState private var copiedMCP = false
     @AppStorage("nameOtherPerson") private var nameOtherPerson = true
 
-    private static let languages = ["en_US", "en_GB", "en_IN", "en_SG", "en_AU", "en_CA"]
+    private static let languages = TranscriptionLanguage.all.map(\.identifier)
+
+    /// The panes, in sidebar order. Why: one scroll of every setting was
+    /// too long to find anything in; each pane now answers one question.
+    enum Pane: String, CaseIterable, Identifiable {
+        case general = "General", recording = "Recording", summaries = "Summaries"
+        case people = "People & Voices", privacy = "Privacy & Storage", advanced = "Advanced"
+        var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .general: "gearshape"
+            case .recording: "mic"
+            case .summaries: "text.alignleft"
+            case .people: "person.2"
+            case .privacy: "lock"
+            case .advanced: "ellipsis.circle"
+            }
+        }
+    }
+
+    @AppStorage("settingsPane") private var pane: Pane = .general
 
     var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(Color.ros(.line)).frame(width: Theme.Stroke.hairline)
+            paneForm
+        }
+        .background(Color.ros(.page))
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: Ros.space(.s1)) {
+            ForEach(Pane.allCases) { p in
+                Button { pane = p } label: {
+                    Label(p.rawValue, systemImage: p.symbol).rosText(.m, semibold: pane == p)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                        .padding(.horizontal, Ros.space(.s2))
+                        .background(pane == p ? Color.ros(.band) : .clear,
+                                    in: RoundedRectangle(cornerRadius: Theme.Radius.small))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(pane == p ? .isSelected : [])
+            }
+            Spacer()
+            Button { WindowRouter.shared.open("about") } label: {
+                Label("How Matu works", systemImage: "book").rosText(.s, .accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(Ros.space(.s3))
+        .frame(width: 190)
+        .background(Color.ros(.panel))
+    }
+
+    private var paneForm: some View {
         Form {
             if let w = model.settingsLoadWarning {
                 Section { Label { Text(w).rosText(.m, .badInk) } icon: { Image(systemName: "xmark.circle").foregroundStyle(Color.ros(.badMark)) } }
@@ -25,17 +79,27 @@ struct SettingsView: View {
             if let e = model.localStateError {
                 Section { Label { Text(e).rosText(.m, .badInk) } icon: { Image(systemName: "xmark.circle").foregroundStyle(Color.ros(.badMark)) } }
             }
-            appearanceSection
-            modelSection
-            templatesSection
-            transcriptionSection
-            calendarSection
-            mcpSection
-            peopleSection
-            inboxSection
-            storageSection
-            permissionsSection
-            Section { Button("How Matu works") { WindowRouter.shared.open("about") } }
+            switch pane {
+            case .general:
+                appearanceSection
+                calendarSection
+                inboxSection
+            case .recording:
+                transcriptionSection
+                permissionsSection
+            case .summaries:
+                modelSection
+                if model.settings.serverPreset == .ollama { downloadSection }
+                paceSection
+                scheduleSection
+                templatesSection
+            case .people:
+                peopleSection
+            case .privacy:
+                storageSection
+            case .advanced:
+                mcpSection
+            }
         }
         .formStyle(.grouped)
         .font(Ros.font(.m))
@@ -109,6 +173,84 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Model downloads
+
+    @ViewState private var otherModelName = ""
+
+    private var downloadSection: some View {
+        Section {
+            ForEach(OllamaLibrary.recommended, id: \.name) { r in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(r.label) · \(r.size)")
+                        Text(r.note).font(Ros.font(.s)).foregroundStyle(Color.ros(.muted))
+                    }
+                    Spacer()
+                    if let installed = OllamaLibrary.installedName(of: r.name, in: model.availableModels) {
+                        Text(installed == r.name ? "Installed" : "Installed as \(installed)")
+                            .font(Ros.font(.s)).foregroundStyle(Color.ros(.muted))
+                    } else {
+                        Button("Download") { model.downloadModel(r.name) }
+                            .disabled(model.downloadingModel != nil || !serverReachable)
+                    }
+                }
+            }
+            HStack {
+                TextField("Other model", text: $otherModelName, prompt: Text("Name from ollama.com/library, e.g. qwen3:8b"))
+                    .onSubmit(downloadOther)
+                Button("Download", action: downloadOther)
+                    .disabled(model.downloadingModel != nil || !serverReachable
+                              || OllamaLibrary.nameProblem(otherModelName) != nil)
+            }
+            if !otherModelName.trimmingCharacters(in: .whitespaces).isEmpty,
+               let p = OllamaLibrary.nameProblem(otherModelName) { warn(p) }
+            if let name = model.downloadingModel {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Downloading \(name)")
+                        Spacer()
+                        Button("Stop") { model.cancelModelDownload() }.controlSize(.small)
+                    }
+                    if let f = model.downloadProgress?.fraction {
+                        ProgressView(value: f)
+                        Text(downloadDetail).font(Ros.font(.s)).foregroundStyle(Color.ros(.muted))
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+            if let note = model.downloadNote {
+                Text(note).font(Ros.font(.s))
+            }
+            if !serverReachable {
+                Text("Start Ollama, then choose Test above to download models.")
+                    .font(Ros.font(.s)).foregroundStyle(Color.ros(.muted))
+            }
+        } header: {
+            Text("Download models")
+        } footer: {
+            Text("Ollama downloads the model from its library. A new model is not chosen for you; pick it as the model above.")
+        }
+    }
+
+    private var serverReachable: Bool {
+        if case .reachable = model.probe { return true }
+        return false
+    }
+
+    private var downloadDetail: String {
+        guard let p = model.downloadProgress, p.total > 0 else { return "" }
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        return "\(f.string(fromByteCount: p.completed)) of \(f.string(fromByteCount: p.total))"
+    }
+
+    private func downloadOther() {
+        guard OllamaLibrary.nameProblem(otherModelName) == nil else { return }
+        model.downloadModel(otherModelName)
+        otherModelName = ""
+    }
+
     private func applyAddress() {
         let t = addressText.trimmingCharacters(in: .whitespaces)
         guard SettingsValidation.addressProblem(t) == nil, let u = URL(string: t) else { return }
@@ -118,6 +260,86 @@ struct SettingsView: View {
     private func applyContext() {
         guard let n = Int(contextText.trimmingCharacters(in: .whitespaces)) else { return }
         model.updateSettings { $0.contextTokens = n }
+    }
+
+    // MARK: Processing pace
+
+    private var paceSection: some View {
+        let p = model.settings.processingPace
+        return Section {
+            Picker("Work", selection: pace(\.mode)) {
+                ForEach(ProcessingPace.Mode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            if p.mode == .gentleUntilIdle {
+                Picker("Idle for", selection: pace(\.idleMinutes)) {
+                    let choices = Self.idleChoices.contains(p.idleMinutes)
+                        ? Self.idleChoices : [p.idleMinutes] + Self.idleChoices
+                    ForEach(choices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
+                }
+            }
+        } header: {
+            Text("Processing speed")
+        } footer: {
+            Text("Gentle transcription takes longer and leaves the fast cores to your other apps. "
+                 + "Summaries are written by the model server at its own speed, so choose when they run below.")
+        }
+    }
+
+    private func pace<T>(_ key: WritableKeyPath<ProcessingPace, T>) -> Binding<T> {
+        Binding(get: { model.settings.processingPace[keyPath: key] },
+                set: { v in model.updateSettings { $0.processingPace[keyPath: key] = v } })
+    }
+
+    // MARK: When to summarise
+
+    private static let idleChoices = [1, 5, 10, 15, 30, 60]
+
+    private var scheduleSection: some View {
+        let s = model.settings.summarySchedule
+        return Section {
+            Picker("Summarise", selection: schedule(\.when)) {
+                ForEach(SummarySchedule.When.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            switch s.when {
+            case .rightAway:
+                EmptyView()
+            case .whenIdle:
+                Picker("Idle for", selection: schedule(\.idleMinutes)) {
+                    let choices = Self.idleChoices.contains(s.idleMinutes)
+                        ? Self.idleChoices : [s.idleMinutes] + Self.idleChoices
+                    ForEach(choices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
+                }
+            case .afterTime:
+                DatePicker("After", selection: time(\.startMinute), displayedComponents: .hourAndMinute)
+            case .betweenTimes:
+                DatePicker("From", selection: time(\.startMinute), displayedComponents: .hourAndMinute)
+                DatePicker("To", selection: time(\.endMinute), displayedComponents: .hourAndMinute)
+            }
+            Toggle("Wait until the model fits in free memory", isOn: schedule(\.waitForMemory))
+        } header: {
+            Text("When to summarise")
+        } footer: {
+            Text("A waiting meeting can be summarised at once from its page.")
+        }
+    }
+
+    private func schedule<T>(_ key: WritableKeyPath<SummarySchedule, T>) -> Binding<T> {
+        Binding(get: { model.settings.summarySchedule[keyPath: key] },
+                set: { v in model.updateSettings { $0.summarySchedule[keyPath: key] = v } })
+    }
+
+    /// A time of day stored as minutes after midnight, shown as a clock.
+    private func time(_ key: WritableKeyPath<SummarySchedule, Int>) -> Binding<Date> {
+        let calendar = Calendar.current
+        return Binding(
+            get: {
+                let m = model.settings.summarySchedule[keyPath: key]
+                return calendar.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date()
+            },
+            set: { d in
+                let c = calendar.dateComponents([.hour, .minute], from: d)
+                model.updateSettings { $0.summarySchedule[keyPath: key] = (c.hour ?? 0) * 60 + (c.minute ?? 0) }
+            })
     }
 
     // MARK: Templates
@@ -229,20 +451,28 @@ struct SettingsView: View {
                 Button("Open People") { WindowRouter.shared.open("people") }
             }
             .help("The people you tag in transcripts. Their names and roles go into summaries.")
+            Toggle("Ask who was here after recording",
+                   isOn: Binding(get: { model.settings.askWhoWasHere },
+                                 set: { v in model.updateSettings { $0.askWhoWasHere = v } }))
+                .help("When a recording stops, Matu asks who was there before it transcribes. The answer sets how many voices to listen for and the names in the summary.")
             Toggle("Recognise voices",
                    isOn: Binding(get: { model.settings.recogniseVoices && model.voiceModelsInstalled },
                                  set: { v in model.updateSettings { $0.recogniseVoices = v } }))
                 .disabled(!model.voiceModelsInstalled)
                 .help("Splits each recording into voices on this Mac and suggests who spoke from voices you have tagged before. Voices are learnt when you save tags in Who spoke.")
             if !model.voiceModelsInstalled {
-                HStack {
-                    Text("Voice models: not downloaded")
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Voice models: not downloaded")
+                        Text("About 22 MB from Hugging Face (FluidInference/speaker-diarization-coreml, CC BY 4.0). "
+                             + "Nothing is downloaded until you click.")
+                            .rosText(.s, .muted).fixedSize(horizontal: false, vertical: true)
+                    }
                     Spacer()
                     if model.voiceModelsDownloading {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("Download voice models") { Task { await model.downloadVoiceModels() } }
-                            .help("About 22 MB from Hugging Face (FluidInference/speaker-diarization-coreml, CC BY 4.0). Nothing is downloaded until you click.")
                     }
                 }
             }
@@ -433,28 +663,52 @@ struct TemplateEditorSheet: View {
 /// "How Matu works": an overview of what Matu does with a meeting.
 struct HowItWorksView: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Matu").font(Ros.font(.xl, semibold: true))
-            Text("Record any meeting, transcribe it on your Mac, and summarise it with a local model.")
-            Text("Audio, transcripts and summaries stay on this machine. The only network call goes to a model server on localhost.")
-                .foregroundStyle(Color.ros(.muted))
-            Divider()
-            step("01 · Capture", "Microphone, plus the call's audio for online calls, on separate tracks. Your notes are typed in the notepad; the calendar fills in the title.")
-            step("02 · Transcribe", "Apple's on-device speech model runs after you stop, one track at a time, with a timestamp for every phrase.")
-            step("03 · Label & merge", "The microphone track is labelled Me and the call track Others. Lines are interleaved by time.")
-            step("04 · Summarise", "Any OpenAI-compatible server on this Mac: LM Studio, Ollama or mlx_lm.server. Your notes become headings it fills out.")
-            step("05 · Library", "Read, search, tick off action items, play from any line, summarise again, and ask questions about one meeting.")
-            Divider()
-            Text("Tip: wear headphones on calls so your mic does not pick up the other side.").font(Ros.font(.s))
+        VStack(alignment: .leading, spacing: Ros.space(.s5)) {
+            VStack(alignment: .leading, spacing: Ros.space(.s1)) {
+                Text("How Matu works").rosText(.xl, semibold: true)
+                Text("Everything happens on this Mac. Nothing is uploaded.").rosText(.m, .muted)
+            }
+            VStack(alignment: .leading, spacing: Ros.space(.s4)) {
+                step(.recordCall, "Record",
+                     "Your microphone and the call's audio are saved as two tracks, so your own lines are always yours.")
+                step(nil, "Transcribe",
+                     "macOS speech recognition turns the audio into text, in the language you chose in Settings.",
+                     symbol: "text.alignleft")
+                step(nil, "Tell voices apart",
+                     "When Recognise voices is on, Matu splits the call track into voices and suggests names "
+                     + "from voices you tagged before.", symbol: "person.2", note: "optional")
+                step(.summarizeAgain, "Summarise",
+                     "A model app on this Mac, such as Ollama or LM Studio, writes the summary and the action items.")
+            }
+            Text("Meetings are plain files in your meetings folder. You can open, move or delete them in Finder.")
+                .rosText(.s, .muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(Ros.space(.s3))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.ros(.band), in: RoundedRectangle(cornerRadius: Theme.Radius.small))
+            Text("Tip: wear headphones on calls so your mic does not pick up the other side.").rosText(.s, .muted)
         }
-        .padding(24)
-        .frame(width: 520)
+        .padding(Ros.space(.s6))
+        .frame(width: 480, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.ros(.page))
     }
 
-    private func step(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Ros.font(.m, semibold: true))
-            Text(text).fixedSize(horizontal: false, vertical: true)
+    private func step(_ glyph: Glyph?, _ title: String, _ text: String, symbol: String = "",
+                      note: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s3)) {
+            Group {
+                if let glyph { GlyphIcon(glyph: glyph, size: 16) } else { Image(systemName: symbol) }
+            }
+            .foregroundStyle(Color.ros(.accent)).frame(width: 20)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Ros.space(.s1)) {
+                    Text(title).rosText(.m, semibold: true)
+                    if let note { Text("· \(note)").rosText(.s, .muted) }
+                }
+                Text(text).rosText(.m).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

@@ -299,8 +299,9 @@ public enum PromptBuilder {
             \(jsonShape)
 
             TITLE
-            - "title" names the meeting by its main subjects, such as "Budget review: travel costs, hiring plan, \
-            March deadline". Matu uses it only when the meeting has no calendar title.
+            - "title" names the meeting by its main subject in at most eight words, such as "Budget review and \
+            hiring plan". No names of people unless the meeting is about them. Matu uses it only when the meeting \
+            has no calendar title.
 
             OVERVIEW
             - "overview" opens the notes: one or two sentences on who met, why, and the overall outcome.

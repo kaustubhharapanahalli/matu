@@ -138,6 +138,10 @@ final class AudioPlayback {
     var speed: Float = 1 { didSet { [mic, system].forEach { $0?.rate = speed } } }
     private(set) var position: Double = 0
     private var timer: Timer?
+    /// Where a clip ends; playback pauses there. `nil` plays to the end.
+    private var stopAt: Double?
+    /// The clip playing now, so a view can show Stop while it plays.
+    private(set) var playingClip: VoiceClip?
 
     var duration: Double { max(mic?.duration ?? 0, system?.duration ?? 0) }
     var isPlaying: Bool { mic?.isPlaying == true || system?.isPlaying == true }
@@ -173,18 +177,33 @@ final class AudioPlayback {
         system?.volume = v.system
     }
 
+    /// Plays one clip on its track, then pauses at its end.
+    func play(_ clip: VoiceClip, store: MeetingStore) {
+        load(meetingID: clip.meetingID, store: store)
+        track = clip.track
+        play(from: clip.start)
+        stopAt = clip.end
+        playingClip = clip
+    }
+
     func play(from time: Double? = nil) {
+        stopAt = nil
         if let t = time { seek(t) }
         let start = (mic ?? system)?.deviceCurrentTime ?? 0
         [mic, system].forEach { $0?.rate = speed; $0?.play(atTime: start + 0.05) }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.position = self?.mic?.currentTime ?? self?.system?.currentTime ?? 0 }
+            Task { @MainActor in
+                guard let self else { return }
+                self.position = self.mic?.currentTime ?? self.system?.currentTime ?? 0
+                if let end = self.stopAt, self.position >= end { self.pause() }
+            }
         }
     }
 
     func pause() {
         [mic, system].forEach { $0?.pause() }
+        playingClip = nil
         timer?.invalidate()
     }
 

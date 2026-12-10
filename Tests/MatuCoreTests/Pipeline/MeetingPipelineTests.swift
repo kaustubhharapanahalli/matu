@@ -30,6 +30,59 @@ struct MeetingPipelineProcessTests {
         #expect(transcript.map(\.start) == transcript.map(\.start).sorted())
     }
 
+    @Test("A call's two tracks are transcribed one after the other, never at the same time")
+    func callTracksOneAtATime() async throws {
+        // Why: two transcriptions at once doubled the load on the Mac while
+        // the user was working; a slower run is acceptable, a stalled Mac is not.
+        let root = try TempRoot()
+        let fake = try PipelineFakeTranscriber.callFixture()
+        fake.delay = .milliseconds(100)
+        let p = makePipeline(root, transcriber: fake,
+                             chat: PipelineFakeChat([.text(try PipelineFixtures.modelResponse())]))
+        let m = try PipelineFixtures.create(PipelineFixtures.meeting(), in: p.store)
+        try await p.process(id: m.id, settings: PipelineFixtures.settings)
+        #expect(fake.calls.count == 2)
+        #expect(fake.maxInFlight == 1)
+    }
+
+    @Test("When the schedule says wait, the run stops after transcription in waitingToSummarize and never calls the model")
+    func holdsSummary() async throws {
+        // Why: loading the summary model can push the user's apps into swap;
+        // the summary waits for the time and free memory the user chose.
+        let root = try TempRoot()
+        let chat = PipelineFakeChat([.text(try PipelineFixtures.modelResponse())])
+        let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: chat)
+        let m = try PipelineFixtures.create(PipelineFixtures.meeting(), in: p.store)
+        let seen = StatusLog()
+
+        let held = try await p.process(id: m.id, settings: PipelineFixtures.settings,
+                                       shouldSummarize: { false }, onUpdate: { seen.append($0.status) })
+
+        #expect(held.status == .waitingToSummarize)
+        #expect(held.errorMessage == nil)
+        #expect(seen.all == [.transcribing, .waitingToSummarize])
+        #expect(try p.store.load(id: m.id).status == .waitingToSummarize)
+        #expect(try p.store.loadTranscript(id: m.id)?.isEmpty == false)
+        #expect(try p.store.loadSummary(id: m.id) == nil)
+        #expect(chat.requests.isEmpty)
+
+        let done = try await p.summarizeAgain(id: m.id, settings: PipelineFixtures.settings)
+        #expect(done.status == .ready)
+        #expect(chat.requests.count == 1)
+    }
+
+    @Test("Guard: the schedule is asked only once a transcript exists; a failed transcription never waits")
+    func gateAfterTranscript() async throws {
+        let root = try TempRoot()
+        let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: PipelineFakeChat([]))
+        let m = try PipelineFixtures.create(PipelineFixtures.meeting(), in: p.store, audio: [.micAudio])
+        let asked = StatusLog()
+        let result = try await p.process(id: m.id, settings: PipelineFixtures.settings,
+                                         shouldSummarize: { asked.append(.ready); return false })
+        #expect(result.status == .failed)
+        #expect(asked.all.isEmpty)
+    }
+
     @Test("In-person and imported meetings transcribe the mic as Room and never read system audio",
           arguments: [CaptureMode.inPerson, .imported])
     func micOnlyModesAreRoom(mode: CaptureMode) async throws {
@@ -134,6 +187,25 @@ struct MeetingPipelineProcessTests {
         let result = try await p.transcribeAgain(id: m.id, settings: PipelineFixtures.settings)
         #expect(result.status == .ready)
         #expect(result.errorMessage == nil)
+    }
+
+    @Test("A meeting in Kannada and English asks for English notes; an English meeting does not")
+    func mixedLanguageNote() async throws {
+        // Why: the speech model writes Kannada or Hindi words in Latin
+        // letters; without the note the model may copy them into the notes
+        // or treat them as misheard English.
+        for (locale, expected) in [("kn_IN", true), ("en_US", false)] {
+            let root = try TempRoot()
+            let chat = PipelineFakeChat([.text(try PipelineFixtures.modelResponse())])
+            let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: chat)
+            let m = try PipelineFixtures.create(PipelineFixtures.meeting(), in: p.store)
+            var settings = PipelineFixtures.settings
+            settings.localeIdentifier = locale
+            try await p.process(id: m.id, settings: settings)
+            let system = try #require(chat.requests.first?.messages.first { $0.role == .system }).content
+            #expect(system.contains("Write the notes in English") == expected, "\(locale)")
+            #expect(system.contains("Kannada and English") == expected, "\(locale)")
+        }
     }
 }
 
@@ -391,17 +463,21 @@ struct MeetingPipelineGuardTests {
         let ta = Task { try await p.process(id: a.id, settings: PipelineFixtures.settings) }
         let tb = Task { try await p.process(id: b.id, settings: PipelineFixtures.settings) }
         let deadline = Date().addingTimeInterval(5)
-        while fake.calls.count < 4, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(fake.calls.count == 4)
+        // One call per meeting is waiting at the gate: each meeting's tracks
+        // run one after the other, but the two meetings run together.
+        while fake.calls.count < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(Set(fake.calls.map(\.speaker)) == [.me])
+        #expect(fake.calls.count == 2)
         fake.openGate()
         #expect(try await ta.value.status == .ready)
         #expect(try await tb.value.status == .ready)
+        #expect(fake.calls.count == 4)
     }
 }
 
 @Suite("Pipeline: recovery and retention")
 struct MeetingPipelineMaintenanceTests {
-    @Test("recoverInterrupted: recording → failed keeping audio; transcribing/summarizing → failed; others untouched")
+    @Test("recoverInterrupted: recording → failed keeping audio; transcribing/summarizing → failed; waiting and others untouched")
     func recoverInterrupted() async throws {
         let root = try TempRoot()
         let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: PipelineFakeChat([]))
@@ -413,6 +489,7 @@ struct MeetingPipelineMaintenanceTests {
         try PipelineFixtures.create(PipelineFixtures.meeting(id: "d_summarizing", status: .summarizing, createdAt: base.addingTimeInterval(3)), in: p.store)
         try PipelineFixtures.create(PipelineFixtures.meeting(id: "e_ready", status: .ready, createdAt: base.addingTimeInterval(4)), in: p.store)
         try PipelineFixtures.create(PipelineFixtures.meeting(id: "f_failed", status: .failed, createdAt: base.addingTimeInterval(5)), in: p.store)
+        try PipelineFixtures.create(PipelineFixtures.meeting(id: "g_waiting", status: .waitingToSummarize, createdAt: base.addingTimeInterval(6)), in: p.store)
 
         let changed = try p.recoverInterrupted()
 
@@ -424,6 +501,7 @@ struct MeetingPipelineMaintenanceTests {
         #expect(try p.store.load(id: "d_summarizing").errorMessage == "Interrupted; run again")
         #expect(try p.store.load(id: "e_ready").status == .ready)
         #expect(try p.store.load(id: "f_failed").errorMessage == nil)
+        #expect(try p.store.load(id: "g_waiting").status == .waitingToSummarize)
         #expect(try PipelineFixtures.exists(.micAudio, "a_recording", p.store))
         #expect(try PipelineFixtures.exists(.systemAudio, "a_recording", p.store))
         #expect(try p.recoverInterrupted().isEmpty)
@@ -545,19 +623,31 @@ struct PipelineTitleTests {
         #expect(m.title == "Call")
     }
 
-    @Test("Guard: Summarise again does not rename a meeting that already had a summary")
-    func againKeeps() async throws {
+    @Test("Summarise again renames a meeting still called by a placeholder, and keeps a title the user typed")
+    func again() async throws {
         let root = try TempRoot()
-        let chat = PipelineFakeChat([.text(try PipelineFixtures.modelResponse()), .text(try PipelineFixtures.modelResponse())])
+        let chat = PipelineFakeChat([.text(try PipelineFixtures.modelResponse()), .text(try PipelineFixtures.modelResponse()),
+                                     .text(try PipelineFixtures.modelResponse())])
         let p = makePipeline(root, transcriber: try PipelineFakeTranscriber.callFixture(), chat: chat)
         var m = PipelineFixtures.meeting()
-        m.title = "Call"
+        m.title = "Advisor sync"
         try PipelineFixtures.create(m, in: p.store)
         try await p.process(id: m.id, settings: PipelineFixtures.settings)
-        var renamed = try p.store.load(id: m.id)
-        renamed.title = "Zoom call"          // reads like a placeholder, but a summary exists
-        try p.store.save(renamed)
-        let again = try await p.summarizeAgain(id: m.id, settings: PipelineFixtures.settings)
-        #expect(again.title == "Zoom call")
+        var placeholder = try p.store.load(id: m.id)
+        placeholder.title = "Zoom call"      // as an older version left it
+        try p.store.save(placeholder)
+        #expect(try await p.summarizeAgain(id: m.id, settings: PipelineFixtures.settings).title == Self.generated)
+        var typed = try p.store.load(id: m.id)
+        typed.title = "Weekly sync"
+        try p.store.save(typed)
+        #expect(try await p.summarizeAgain(id: m.id, settings: PipelineFixtures.settings).title == "Weekly sync")
     }
+}
+
+/// Collects values from `@Sendable` callbacks.
+final class StatusLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [MeetingStatus] = []
+    func append(_ s: MeetingStatus) { lock.withLock { items.append(s) } }
+    var all: [MeetingStatus] { lock.withLock { items } }
 }
