@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 APP=build/Matu.app
 # Stable identifier: macOS keys permissions to it.
 BUNDLE_ID=app.matu.Matu
-VERSION=0.2.0
+VERSION=0.3.0
 # CFBundleVersion must be numbers and dots only, so a prerelease suffix such as
 # "-beta.1" is dropped there; the version people see keeps it.
 BUILD_NUMBER="${VERSION%%-*}"
