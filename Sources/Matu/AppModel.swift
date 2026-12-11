@@ -647,7 +647,8 @@ final class AppModel {
         if voiceModelsInstalled { updateSettings { $0.recogniseVoices = true } }
     }
 
-    /// Only ever called from the "Download voice models" button.
+    /// Downloads the voice models; only ever reached from a button the user
+    /// clicks, through ``setUpVoiceRecognition()``.
     func downloadVoiceModels() async {
         voiceModelsDownloading = true
         voiceDownloadError = nil

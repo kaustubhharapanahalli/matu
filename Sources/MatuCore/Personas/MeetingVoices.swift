@@ -291,6 +291,30 @@ public enum VoiceClusters {
         guard let mean = VoiceMatcher.unit(sum) else { throw VoiceMatchError.invalidEmbedding }
         return VoiceEmbedding(model: first.model, vector: mean)
     }
+
+    /// Turns shorter than this are left out of a sample when a longer one
+    /// is there (unverified: chosen, not measured; FluidAudio's own pipeline
+    /// skips segments under one second when it builds speaker embeddings).
+    public static let minSampleTurnSeconds = 1.0
+
+    /// The mean of the turns a voice sample is made from, leaving out turns
+    /// too short to say much about a voice and turns that sound unlike the
+    /// rest. Why: a one-word turn, or a turn of a second person the voice
+    /// model put in the same voice, made the whole sample less like the
+    /// person.
+    ///
+    /// Short turns go only when one at least ``minSampleTurnSeconds`` long
+    /// is there; odd turns go by the rule of ``VoiceSampleReview``, which
+    /// needs three turns or more. Neither step leaves nothing.
+    /// - Parameter turns: The turns, in any order.
+    /// - Throws: As ``mean(_:)``.
+    public static func sampleMean(_ turns: [SpeakerTurn]) throws -> VoiceEmbedding {
+        let long = turns.filter { $0.end - $0.start >= minSampleTurnSeconds }
+        let kept = long.isEmpty ? turns : long
+        let embeddings = kept.map(\.embedding)
+        let odd = VoiceSampleReview.oddMask(VoiceSampleReview.fits(embeddings))
+        return try mean(embeddings.indices.filter { !odd[$0] }.map { embeddings[$0] })
+    }
 }
 
 /// A persona proposed for the untagged lines of one voice. Never applied by itself.
@@ -323,9 +347,12 @@ extension TagSuggester {
     /// One suggestion per voice that sounds like a persona (``VoiceMatcher``
     /// with its default threshold and margin), for that voice's untagged
     /// lines. A voice whose track is already tagged with the same persona,
-    /// or with no untagged lines, gets none.
+    /// or with no untagged lines, gets none. Me is never suggested on a
+    /// call's Others track, and once the user has said who was there, nobody
+    /// else is (``candidates(on:present:_:)``).
     static func voiceSuggestions(transcript: [TranscriptSegment], current: SpeakerAssignments?,
-                                 book: PersonaBook, voices: MeetingVoices?) -> [VoiceSuggestion] {
+                                 book: PersonaBook, voices: MeetingVoices?,
+                                 present: [String]? = nil) -> [VoiceSuggestion] {
         guard let voices, let matcher = try? VoiceMatcher() else { return [] }
         let lineVoices = LineVoices(transcript: transcript, voices: voices)
         let tagged = Set((current?.lines ?? []).filter { SpeakerAssignments.matches($0, transcript) }.map(\.index))
@@ -334,13 +361,28 @@ extension TagSuggester {
             let lines = lineVoices.lines(of: key).filter { !tagged.contains($0) }
             guard !lines.isEmpty, let label = lineVoices.label(of: key),
                   let mean = try? voices.meanEmbedding(of: key),
-                  let match = try? matcher.match(mean, among: book.personas),
+                  let match = try? matcher.match(mean, among: candidates(on: key.track, present: present, book)),
                   let persona = book.persona(match.personaID),
                   current?.tracks[key.track] != match.personaID else { continue }
             out.append(VoiceSuggestion(voice: key, label: label, personaID: persona.id, name: persona.name,
                                        similarity: match.similarity, lines: lines))
         }
         return out
+    }
+
+    /// The personas a voice on `track` may be suggested as. On a call's
+    /// Others track the user is never one: their voice is the Me track, so a
+    /// voice there that sounds like their signature is someone else.
+    ///
+    /// With ``Meeting/present`` answered (not empty), only those people are
+    /// candidates. Why: a voice can only be someone who was there, and
+    /// leaving out everyone else removes most of the people it could be
+    /// mistaken for.
+    static func candidates(on track: Speaker, present: [String]? = nil, _ book: PersonaBook) -> [Persona] {
+        let here = present.flatMap { $0.isEmpty ? nil : Set($0) }
+        return book.personas.filter { p in
+            !(track == .others && p.isMe) && (here?.contains(p.id) ?? true)
+        }
     }
 }
 
@@ -417,7 +459,7 @@ extension VoiceEnrolment {
             do {
                 for g in groups where g.personaID == id {
                     let turns = voices.turns(on: g.key.track)
-                    let mean = try VoiceClusters.mean(g.turns.sorted().map { turns[$0].embedding })
+                    let mean = try VoiceClusters.sampleMean(g.turns.sorted().map { turns[$0] })
                     p = try enrol(VoiceSample(meetingID: meetingID, segmentIndex: g.firstLine, embedding: mean), into: p)
                 }
                 out.replace(p)

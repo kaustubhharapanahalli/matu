@@ -20,14 +20,14 @@ struct SettingsView: View {
         case general = "General", recording = "Recording", summaries = "Summaries"
         case people = "People & Voices", privacy = "Privacy & Storage", advanced = "Advanced"
         var id: String { rawValue }
-        var symbol: String {
+        var icon: LineIcon {
             switch self {
-            case .general: "gearshape"
-            case .recording: "mic"
-            case .summaries: "text.alignleft"
-            case .people: "person.2"
-            case .privacy: "lock"
-            case .advanced: "ellipsis.circle"
+            case .general: .gear
+            case .recording: .mic
+            case .summaries: .sum
+            case .people: .people
+            case .privacy: .lock
+            case .advanced: .dots
             }
         }
     }
@@ -44,28 +44,38 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: Ros.space(.s1)) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(Pane.allCases) { p in
                 Button { pane = p } label: {
-                    Label(p.rawValue, systemImage: p.symbol).rosText(.m, semibold: pane == p)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .padding(.horizontal, Ros.space(.s2))
-                        .background(pane == p ? Color.ros(.band) : .clear,
-                                    in: RoundedRectangle(cornerRadius: Theme.Radius.small))
-                        .contentShape(Rectangle())
+                    HStack(spacing: 8) {
+                        LineIconView(icon: p.icon).foregroundStyle(Color.ros(.muted))
+                        Text(p.rawValue).font(Ros.font(points: 13, semibold: pane == p))
+                            .foregroundStyle(Color.ros(.text))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(pane == p ? Color.ros(.focusFill) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(pane == p ? .isSelected : [])
             }
-            Spacer()
             Button { WindowRouter.shared.open("about") } label: {
-                Label("How Matu works", systemImage: "book").rosText(.s, .accent)
+                HStack(spacing: 8) {
+                    LineIconView(icon: .book)
+                    Text("How Matu works").font(Ros.font(points: 13))
+                }
+                .foregroundStyle(Color.ros(.accent))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.top, 16)
+            Spacer()
         }
-        .padding(Ros.space(.s3))
-        .frame(width: 190)
-        .background(Color.ros(.panel))
+        .padding(.horizontal, 8).padding(.vertical, 12)
+        .frame(width: 200)
+        .background(Color.ros(.panel).ignoresSafeArea())
     }
 
     private var paneForm: some View {
@@ -101,9 +111,7 @@ struct SettingsView: View {
                 mcpSection
             }
         }
-        .formStyle(.grouped)
-        .font(Ros.font(.m))
-        .scrollContentBackground(.hidden)
+        .formStyle(RosFormStyle(title: pane.rawValue))
         .background(Color.ros(.page))
         .onAppear {
             addressText = model.settings.customBaseURL?.absoluteString ?? ""
@@ -120,42 +128,42 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         Section("Appearance") {
-            Picker("Theme", selection: Binding(get: { model.settings.theme },
+            row("Theme") { Picker("Theme", selection: Binding(get: { model.settings.theme },
                                                set: { t in model.updateSettings { $0.theme = t } })) {
                 Text("Light").tag(ThemeChoice.light)
                 Text("Dark").tag(ThemeChoice.dark)
                 Text("Match system").tag(ThemeChoice.system)
-            }
+            } }
         }
     }
 
     private var modelSection: some View {
         Section {
-            Picker("Server", selection: Binding(get: { model.settings.serverPreset },
+            row("Server") { Picker("Server", selection: Binding(get: { model.settings.serverPreset },
                                                 set: { p in model.updateSettings { $0.serverPreset = p } })) {
                 ForEach(ModelServerPreset.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
+            } }
             if model.settings.serverPreset == .custom {
-                TextField("Address", text: $addressText, prompt: Text("http://localhost:1234/v1"))
+                row("Address") { TextField("Address", text: $addressText, prompt: Text("http://localhost:1234/v1")).frame(width: 260) }
                     .onSubmit(applyAddress)
                 if let p = SettingsValidation.addressProblem(addressText) { warn(p) }
             } else if let u = model.settings.serverPreset.defaultBaseURL {
                 LabeledContent("Address", value: u.absoluteString)
             }
-            HStack {
-                Picker("Model", selection: Binding(get: { model.settings.model },
+            HStack(spacing: 8) {
+                row("Model") { Picker("Model", selection: Binding(get: { model.settings.model },
                                                    set: { m in model.updateSettings { $0.model = m } })) {
                     if !model.availableModels.contains(model.settings.model) {
                         Text(model.settings.model.isEmpty ? "Pick from the server's list" : "\(model.settings.model) (not on server)")
                             .tag(model.settings.model)
                     }
                     ForEach(model.availableModels, id: \.self) { Text($0).tag($0) }
-                }
+                } }
                 Button(model.isProbing ? "Testing…" : "Test") { Task { await model.probeServer() } }
                     .disabled(model.isProbing)
             }
             if let m = model.modelAvailability.message { warn(m) }
-            TextField("Context length (tokens)", text: $contextText)
+            row("Context length (tokens)") { TextField("Context length (tokens)", text: $contextText).frame(width: 90) }
                 .onSubmit(applyContext)
             if let p = issue(.contextTokens) { warn(p) }
             Button("Find servers on this Mac") { Task { await model.detectServers() } }
@@ -181,10 +189,7 @@ struct SettingsView: View {
         Section {
             ForEach(OllamaLibrary.recommended, id: \.name) { r in
                 HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(r.label) · \(r.size)")
-                        Text(r.note).font(Ros.font(.s)).foregroundStyle(Color.ros(.muted))
-                    }
+                    SettingLabel("\(r.label) · \(r.size)", r.note)
                     Spacer()
                     if let installed = OllamaLibrary.installedName(of: r.name, in: model.availableModels) {
                         Text(installed == r.name ? "Installed" : "Installed as \(installed)")
@@ -267,15 +272,15 @@ struct SettingsView: View {
     private var paceSection: some View {
         let p = model.settings.processingPace
         return Section {
-            Picker("Work", selection: pace(\.mode)) {
+            row("Work") { Picker("Work", selection: pace(\.mode)) {
                 ForEach(ProcessingPace.Mode.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
+            } }
             if p.mode == .gentleUntilIdle {
-                Picker("Idle for", selection: pace(\.idleMinutes)) {
+                row("Idle for") { Picker("Idle for", selection: pace(\.idleMinutes)) {
                     let choices = Self.idleChoices.contains(p.idleMinutes)
                         ? Self.idleChoices : [p.idleMinutes] + Self.idleChoices
                     ForEach(choices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
-                }
+                } }
             }
         } header: {
             Text("Processing speed")
@@ -297,23 +302,23 @@ struct SettingsView: View {
     private var scheduleSection: some View {
         let s = model.settings.summarySchedule
         return Section {
-            Picker("Summarise", selection: schedule(\.when)) {
+            row("Summarise") { Picker("Summarise", selection: schedule(\.when)) {
                 ForEach(SummarySchedule.When.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
+            } }
             switch s.when {
             case .rightAway:
                 EmptyView()
             case .whenIdle:
-                Picker("Idle for", selection: schedule(\.idleMinutes)) {
+                row("Idle for") { Picker("Idle for", selection: schedule(\.idleMinutes)) {
                     let choices = Self.idleChoices.contains(s.idleMinutes)
                         ? Self.idleChoices : [s.idleMinutes] + Self.idleChoices
                     ForEach(choices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
-                }
+                } }
             case .afterTime:
-                DatePicker("After", selection: time(\.startMinute), displayedComponents: .hourAndMinute)
+                row("After") { DatePicker("After", selection: time(\.startMinute), displayedComponents: .hourAndMinute) }
             case .betweenTimes:
-                DatePicker("From", selection: time(\.startMinute), displayedComponents: .hourAndMinute)
-                DatePicker("To", selection: time(\.endMinute), displayedComponents: .hourAndMinute)
+                row("From") { DatePicker("From", selection: time(\.startMinute), displayedComponents: .hourAndMinute) }
+                row("To") { DatePicker("To", selection: time(\.endMinute), displayedComponents: .hourAndMinute) }
             }
             Toggle("Wait until the model fits in free memory", isOn: schedule(\.waitForMemory))
         } header: {
@@ -369,7 +374,7 @@ struct SettingsView: View {
 
     private var transcriptionSection: some View {
         Section("Transcription & recording") {
-            Picker("Language", selection: Binding(get: { model.settings.localeIdentifier },
+            row("Language") { Picker("Language", selection: Binding(get: { model.settings.localeIdentifier },
                                                   set: { l in
                                                       model.updateSettings { $0.localeIdentifier = l }
                                                       Task { await model.refreshSpeechStatus() }
@@ -377,7 +382,7 @@ struct SettingsView: View {
                 let ids = Self.languages.contains(model.settings.localeIdentifier)
                     ? Self.languages : [model.settings.localeIdentifier] + Self.languages
                 ForEach(ids, id: \.self) { Text(ErrorMessages.languageName($0)).tag($0) }
-            }
+            } }
             HStack {
                 let lang = ErrorMessages.languageName(model.settings.localeIdentifier)
                 if let st = model.speechState {
@@ -399,7 +404,7 @@ struct SettingsView: View {
             Toggle("Ask to record when a call starts",
                    isOn: Binding(get: { model.settings.askToRecordCalls },
                                  set: { v in model.updateSettings { $0.askToRecordCalls = v } }))
-            LabeledContent("Start / stop shortcut", value: "⌘⇧R")
+            LabeledContent("Start / stop shortcut", value: "⇧⌘R")
             LabeledContent("Mark shortcut", value: "⌘⇧M")
         }
     }
@@ -410,11 +415,8 @@ struct SettingsView: View {
         Section("Calendar, consent & other tools") {
             Toggle(isOn: Binding(get: { model.settings.useCalendar },
                                  set: { v in model.updateSettings { $0.useCalendar = v } })) {
-                VStack(alignment: .leading) {
-                    Text("Use my calendar")
-                    Text("Reads macOS Calendar on this Mac to fill in the title, attendees and template. Nothing is uploaded.")
-                        .rosText(.s, .muted)
-                }
+                SettingLabel("Use my calendar",
+                             "Reads macOS Calendar on this Mac to fill in the title, attendees and template. Nothing is uploaded.")
             }
             if model.settings.useCalendar {
                 if model.calendarStatus == .notAsked {
@@ -423,17 +425,19 @@ struct SettingsView: View {
                 if let n = model.calendarNote { Text(n).rosText(.s, .muted) }
             }
             Toggle(isOn: $nameOtherPerson) {
-                VStack(alignment: .leading) {
-                    Text("Name the other person on one-to-one calls")
-                    Text("“Others” becomes the attendee's name when the event has exactly one other person")
-                        .rosText(.s, .muted)
-                }
+                SettingLabel("Name the other person on one-to-one calls",
+                             "“Others” becomes the attendee's name when the event has exactly one other person")
             }
             VStack(alignment: .leading) {
                 Text("Consent message")
                 TextEditor(text: Binding(get: { model.settings.consentMessage },
                                          set: { v in model.updateSettings { $0.consentMessage = v } }))
-                    .frame(height: 60)
+                    .font(Ros.font(points: 13.5))
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .background(Color.ros(.page), in: RoundedRectangle(cornerRadius: Theme.Radius.small))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small).strokeBorder(Color.ros(.line)))
+                    .frame(height: 72)
                 Text("Copied by the recorder's “Copy consent message” link, to paste into the call chat")
                     .rosText(.s, .muted)
                 if let p = issue(.consentMessage) { warn(p) }
@@ -446,38 +450,57 @@ struct SettingsView: View {
     /// People, and voice recognition. Internal, not private, so a
     /// render harness can show it without the permission rows.
     var peopleSection: some View {
-        Section("People") {
-            LabeledContent("\(model.personas.book.personas.count) people") {
-                Button("Open People") { WindowRouter.shared.open("people") }
+        Group {
+            Section {
+                LabeledContent {
+                    Button("Open People") { WindowRouter.shared.open("people") }
+                } label: {
+                    SettingLabel("People", "\(peopleCount). Their names and roles go into summaries.")
+                }
+                Toggle(isOn: Binding(get: { model.settings.askWhoWasHere },
+                                     set: { v in model.updateSettings { $0.askWhoWasHere = v } })) {
+                    SettingLabel("Ask who was here after recording", "Before transcribing, Matu asks who was there.")
+                }
+                .help("The answer sets how many voices to listen for and the names in the summary.")
             }
-            .help("The people you tag in transcripts. Their names and roles go into summaries.")
-            Toggle("Ask who was here after recording",
-                   isOn: Binding(get: { model.settings.askWhoWasHere },
-                                 set: { v in model.updateSettings { $0.askWhoWasHere = v } }))
-                .help("When a recording stops, Matu asks who was there before it transcribes. The answer sets how many voices to listen for and the names in the summary.")
-            Toggle("Recognise voices",
-                   isOn: Binding(get: { model.settings.recogniseVoices && model.voiceModelsInstalled },
-                                 set: { v in model.updateSettings { $0.recogniseVoices = v } }))
+            Section {
+                Toggle(isOn: Binding(get: { model.settings.recogniseVoices && model.voiceModelsInstalled },
+                                     set: { v in model.updateSettings { $0.recogniseVoices = v } })) {
+                    SettingLabel("Recognise voices",
+                                 "Tells apart the people on the call track, on this Mac, and suggests names from voices you have tagged before.")
+                }
                 .disabled(!model.voiceModelsInstalled)
-                .help("Splits each recording into voices on this Mac and suggests who spoke from voices you have tagged before. Voices are learnt when you save tags in Who spoke.")
-            if !model.voiceModelsInstalled {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Voice models: not downloaded")
-                        Text("About 22 MB from Hugging Face (FluidInference/speaker-diarization-coreml, CC BY 4.0). "
-                             + "Nothing is downloaded until you click.")
-                            .rosText(.s, .muted).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    if model.voiceModelsDownloading {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Button("Download voice models") { Task { await model.downloadVoiceModels() } }
+                if !model.voiceModelsInstalled {
+                    LabeledContent {
+                        if model.voiceModelsDownloading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Download and turn on") {
+                                Task { await model.setUpVoiceRecognition() }
+                            }
+                            .buttonStyle(SmallButtonStyle(fill: .primary))
+                        }
+                    } label: {
+                        SettingLabel("Voice models",
+                                     "About 22 MB from Hugging Face (FluidInference/speaker-diarization-coreml, CC BY 4.0). "
+                                         + "Nothing downloads until you click.")
                     }
                 }
+                if let e = model.voiceDownloadError { MessageView(message: e, model: model) }
             }
-            if let e = model.voiceDownloadError { MessageView(message: e, model: model) }
+            Section {
+                LabeledContent {
+                    Button("See in People") { WindowRouter.shared.open("people") }.buttonStyle(LinkButtonStyle())
+                } label: {
+                    SettingLabel("Voices learnt", PersonVoiceCard.learntSummary(model.personas.book.personas))
+                }
+            }
         }
+    }
+
+    private var peopleCount: String {
+        let n = model.personas.book.personas.count
+        return n == 1 ? "1 person" : "\(n) people"
     }
 
     private var mcpSection: some View {
@@ -508,14 +531,14 @@ struct SettingsView: View {
             }
             if let p = issue(.meetingsFolder) { warn(p) }
             let current = KeepAudioOption.from(days: model.settings.keepAudioDays)
-            Picker("Keep audio", selection: Binding(get: { current }, set: { o in
+            row("Keep audio") { Picker("Keep audio", selection: Binding(get: { current }, set: { o in
                 if let o { model.updateSettings { $0.keepAudioDays = o.days } }
             })) {
                 if current == nil, let d = model.settings.keepAudioDays {
                     Text("\(d) days (set in settings.json)").tag(KeepAudioOption?.none)
                 }
                 ForEach(KeepAudioOption.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
-            }
+            } }
         }
     }
 
@@ -579,10 +602,7 @@ struct SettingsView: View {
 
     private func permission(_ name: String, _ s: PermissionStatus, _ a: SuggestedAction, note: String) -> some View {
         HStack {
-            VStack(alignment: .leading) {
-                Text(name)
-                Text(note).rosText(.s, .muted)
-            }
+            SettingLabel(name, note)
             Spacer()
             Label {
                 Text(s.rawValue).rosText(.m, s == .allowed ? .goodInk : .muted)
@@ -592,6 +612,11 @@ struct SettingsView: View {
             }
             Button("Open System Settings") { model.open(a) }.controlSize(.small)
         }
+    }
+
+    /// A control on the right of its title, as the design's rows are.
+    private func row<C: View>(_ title: String, @ViewBuilder _ control: () -> C) -> some View {
+        LabeledContent { control().labelsHidden().fixedSize() } label: { SettingLabel(title) }
     }
 
     private func warn(_ s: String) -> some View {

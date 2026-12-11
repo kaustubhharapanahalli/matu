@@ -100,6 +100,30 @@ public struct LibraryGrouper: Sendable {
             return c.year == cal.component(.year, from: clock.now()) ? base : "\(base) \(c.year!)"
         }
     }
+
+    /// The word beside a meeting in the menu bar's Recent list.
+    ///
+    /// Why it differs from ``dayLabel(for:)``: the design shows Recent as
+    /// "Today", "Summarising…", "Mon", because three rows only need to say
+    /// how recent each meeting is and whether it is still being worked on.
+    /// A failure says only "Failed"; the reason is too long for the line
+    /// and is shown in the library.
+    /// - Parameter meeting: A meeting from the library.
+    /// - Returns: The work in progress, or else the day.
+    public func recentLabel(for meeting: Meeting) -> String {
+        switch meeting.status {
+        case .recording, .transcribing, .waitingToSummarize, .summarizing:
+            return StatusBadge.of(meeting, hasTranscript: false).text
+        case .failed:
+            return "Failed"
+        case .ready:
+            switch group(for: meeting.createdAt) {
+            case .today: return "Today"
+            case .yesterday: return "Yesterday"
+            case .thisWeek, .earlier: return dayLabel(for: meeting.createdAt)
+            }
+        }
+    }
 }
 
 // MARK: - Status badge
@@ -180,15 +204,17 @@ public enum MeetingRowText {
     ///   - dayLabel: From `LibraryGrouper.dayLabel(for:)`.
     ///   - hasTranscript: Whether a transcript exists (see `StatusBadge.of`).
     ///   - openActions: Unticked action items; `0` or `nil` adds nothing.
-    /// - Returns: `"14:00 · 48 min · Call · 3 open actions"` for a ready
-    ///   meeting; `"Mon · Summary failed: model server offline"` for a failed
+    /// - Returns: `"14:00 · 48 min · 3 open actions"` for a ready call, and
+    ///   `"Fri · 58 min · In person"` for a ready room recording,
+    ///   `"Mon · Summary failed: model server offline"` for a failed
     ///   one; `"10:30 · Transcribing…"` while in progress.
     public static func subtitle(_ meeting: Meeting, dayLabel: String, hasTranscript: Bool,
                                 openActions: Int?) -> String {
         var parts = [dayLabel]
         if meeting.status == .ready {
             parts.append(TimeDisplay.minutes(meeting.duration))
-            parts.append(modeShort(meeting.mode))
+            // A call is the usual kind, so the design names only the others.
+            if meeting.mode != .call { parts.append(modeShort(meeting.mode)) }
             if let n = openActions, n > 0 { parts.append(Self.openActions(n)) }
         } else {
             parts.append(StatusBadge.of(meeting, hasTranscript: hasTranscript).text)
@@ -206,7 +232,8 @@ public enum MeetingRowText {
 
 /// The sidebar filter: All / Calls / In person / Open actions.
 public enum LibraryFilter: String, CaseIterable, Sendable {
-    case all, calls, inPerson, openActions
+    // The design's order: All, Open actions, Calls, then In person.
+    case all, openActions, calls, inPerson
 
     /// The filter's name as the sidebar shows it.
     public var label: String {

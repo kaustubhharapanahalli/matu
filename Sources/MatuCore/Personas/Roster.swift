@@ -408,7 +408,8 @@ public enum RosterMatcher {
             guard let mean = try? voices.meanEmbedding(of: VoiceKey(track: track, cluster: c)),
                   let probe = VoiceMatcher.unit(mean.vector) else { continue }
             for p in people {
-                if let v = VoiceMatcher.voice(of: p, model: mean.model, dimension: probe.count) {
+                if let v = VoiceMatcher.voice(of: p, model: mean.model, dimension: probe.count,
+                                              trimming: matcher.trimming) {
                     scores[c, default: [:]][p.id] = VoiceMatcher.dot(probe, v)
                 }
             }

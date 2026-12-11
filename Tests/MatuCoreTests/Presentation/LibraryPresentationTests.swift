@@ -52,6 +52,30 @@ struct LibraryPresentationTests {
         #expect(grouper.dayLabel(for: P.date(2025, 11, 12, 10)) == "12 Nov 2025")
     }
 
+    @Test("Recent list labels: work in progress first, then Today, Yesterday, weekday, date")
+    func recentLabels() {
+        #expect(grouper.recentLabel(for: P.meeting(at: P.date(2026, 11, 30, 14))) == "Today")
+        #expect(grouper.recentLabel(for: P.meeting(at: P.date(2026, 11, 29, 9))) == "Yesterday")
+        #expect(grouper.recentLabel(for: P.meeting(at: P.date(2026, 11, 26, 10))) == "Thu")
+        #expect(grouper.recentLabel(for: P.meeting(at: P.date(2026, 11, 12, 10))) == "12 Nov")
+        #expect(grouper.recentLabel(for: P.meeting(status: .summarizing)) == "Summarising…")
+        #expect(grouper.recentLabel(for: P.meeting(status: .transcribing)) == "Transcribing…")
+        #expect(grouper.recentLabel(for: P.meeting(status: .recording)) == "Recording…")
+        #expect(grouper.recentLabel(for: P.meeting(status: .waitingToSummarize)) == "Waiting to summarise")
+    }
+
+    @Test("Guard: a failed meeting in Recent says Failed, never the long error text")
+    func recentFailedIsShort() {
+        let failed = P.meeting(status: .failed, error: "model server offline at http://localhost:11434")
+        #expect(grouper.recentLabel(for: failed) == "Failed")
+    }
+
+    @Test("Recent labels are deterministic")
+    func recentDeterministic() {
+        let m = P.meeting(at: P.date(2026, 11, 26, 10))
+        #expect(grouper.recentLabel(for: m) == grouper.recentLabel(for: m))
+    }
+
     @Test("Status badges for every status")
     func badges() {
         #expect(StatusBadge.of(P.meeting(status: .recording), hasTranscript: false)
@@ -79,17 +103,25 @@ struct LibraryPresentationTests {
     func subtitles() {
         let ready = P.meeting()
         #expect(MeetingRowText.subtitle(ready, dayLabel: "14:00", hasTranscript: true, openActions: 3)
-            == "14:00 · 48 min · Call · 3 open actions")
+            == "14:00 · 48 min · 3 open actions")
         #expect(MeetingRowText.subtitle(ready, dayLabel: "14:00", hasTranscript: true, openActions: 1)
-            == "14:00 · 48 min · Call · 1 open action")
+            == "14:00 · 48 min · 1 open action")
         #expect(MeetingRowText.subtitle(ready, dayLabel: "14:00", hasTranscript: true, openActions: 0)
-            == "14:00 · 48 min · Call")
+            == "14:00 · 48 min")
+        // A call is the usual kind, so only the others are named, as in the design.
+        #expect(MeetingRowText.subtitle(P.meeting(mode: .inPerson), dayLabel: "Fri", hasTranscript: true,
+                                        openActions: 0) == "Fri · 48 min · In person")
         let failed = P.meeting(status: .failed, error: "model server offline")
         #expect(MeetingRowText.subtitle(failed, dayLabel: "Mon", hasTranscript: true, openActions: nil)
             == "Mon · Summary failed: model server offline")
         #expect(MeetingRowText.subtitle(P.meeting(mode: .inPerson, status: .transcribing), dayLabel: "10:30",
                                         hasTranscript: false, openActions: nil) == "10:30 · Transcribing…")
         #expect(MeetingRowText.modeShort(.imported) == "Imported")
+    }
+
+    @Test("The filters come in the design's order")
+    func filterOrder() {
+        #expect(LibraryFilter.allCases == [.all, .openActions, .calls, .inPerson])
     }
 
     @Test("Problem folders read as folder plus reason")
@@ -102,7 +134,7 @@ struct LibraryPresentationTests {
     @Test("Filters")
     func filters() {
         let call = P.meeting(mode: .call), person = P.meeting(mode: .inPerson), imp = P.meeting(mode: .imported)
-        #expect(LibraryFilter.allCases.map(\.label) == ["All", "Calls", "In person", "Open actions"])
+        #expect(LibraryFilter.allCases.map(\.label) == ["All", "Open actions", "Calls", "In person"])
         #expect([call, person, imp].filter { LibraryFilter.all.includes($0, openActions: 0) }.count == 3)
         #expect(LibraryFilter.calls.includes(call, openActions: 0))
         #expect(!LibraryFilter.calls.includes(imp, openActions: 0))

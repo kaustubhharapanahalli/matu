@@ -9,7 +9,7 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Ros.space(.s4)) {
+        VStack(alignment: .leading, spacing: Ros.space(.s3)) {
             ForEach(model.banners) { b in BannerView(banner: b, model: model) }
             if let e = model.recorder.error {
                 MessageView(message: e, model: model, onDismiss: { model.recorder.clearError() })
@@ -19,23 +19,19 @@ struct MenuBarView: View {
             case .recording, .paused, .stopping: RecordingView(model: model, showsNotes: true)
             case .processing: AfterStopView(model: model)
             }
-            VStack(spacing: Ros.space(.s3)) {
+            VStack(spacing: Ros.space(.s2)) {
                 Rectangle().fill(Color.ros(.line)).frame(height: Theme.Stroke.hairline)
-                HStack(spacing: Ros.space(.s4)) {
-                    Button { open("library") } label: { Label("Library", systemImage: "books.vertical") }
-                        .help("Open the library window")
-                    Button { open("people") } label: { Label("People", systemImage: "person.2") }
-                        .help("Open People")
-                    Button { open("settings") } label: { Label("Settings", systemImage: "gearshape") }
-                        .help("Open Settings")
+                HStack(spacing: Ros.space(.s1)) {
+                    FooterButton(title: "Library", icon: .lib, help: "Open the library window") { open("library") }
+                    FooterButton(title: "People", icon: .people, help: "Open People") { open("people") }
+                    FooterButton(title: "Settings", icon: .gear, help: "Open Settings") { open("settings") }
                     Spacer()
-                    Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power").labelStyle(.iconOnly) }
-                        .help("Quit Matu")
+                    FooterButton(title: "Quit", icon: .power, help: "Quit Matu") { NSApp.terminate(nil) }
                 }
-                .buttonStyle(QuietButtonStyle())
             }
         }
-        .padding(Ros.space(.s4))
+        // The design's popover pads 10 points and its content 14 more.
+        .padding(Ros.space(.s5))
         .frame(width: 340)
         .background(Color.ros(.panel))
         .task {
@@ -99,83 +95,101 @@ struct ReadyView: View {
     @ViewState private var touched = false
     /// The calendar event whose line was dismissed this session.
     @ViewState private var hiddenEvent: String?
+    /// Whether the "calendar not connected" line was dismissed this session.
+    @ViewState private var hiddenIssue = false
 
     var body: some View {
         let buttons = RecordChoice.buttons(runningCallApps: model.runningCallApps.map(\.name))
-        VStack(alignment: .leading, spacing: Ros.space(.s4)) {
+        VStack(alignment: .leading, spacing: Ros.space(.s3)) {
             // Recording is why the window is opened, so the buttons come first.
-            VStack(spacing: Ros.space(.s2)) {
+            VStack(spacing: Ros.space(.s3)) {
                 ForEach(buttons, id: \.mode) { b in recordButton(b) }
             }
-            if let match = model.calendarMatch, hiddenEvent != match.event.id {
-                let l = CalendarCardText.lines(match.event, now: Date(), timeZone: .current)
-                HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s2)) {
-                    Image(systemName: "calendar").foregroundStyle(Color.ros(.muted))
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(match.suggestedTitle).rosText(.s, semibold: true).lineLimit(1)
-                        Text("\(l.heading) · \(l.detail)").rosText(.xs, .muted).lineLimit(1)
+            VStack(alignment: .leading, spacing: Ros.space(.s3)) {
+                if !model.runningCallApps.isEmpty {
+                    PickRow(title: "Call audio", value: callAppName,
+                            help: "Filled in from the call that is running. Change it only if it is wrong.") {
+                        Picker("Call audio", selection: $callAppID) {
+                            Text("All apps").tag("")
+                            ForEach(model.runningCallApps, id: \.bundleID) { app in Text(app.label).tag(app.bundleID) }
+                        }
+                        .pickerStyle(.inline)
                     }
-                    Spacer(minLength: 0)
-                    Button { hiddenEvent = match.event.id } label: { Image(systemName: "xmark") }
-                        .buttonStyle(QuietButtonStyle(size: .s))
-                        .frame(width: 24, height: 24).contentShape(Rectangle())
-                        .help("Hide this line. Matu still titles the recording from this event.")
-                        .accessibilityLabel("Hide calendar event")
-                }
-            } else if model.calendarMatch == nil, let issue = model.calendarIssue {
-                CalendarCalloutView(model: model, callout: CalendarCallout.make(issue))
-            }
-            VStack(alignment: .leading, spacing: Ros.space(.s2)) {
-            if !model.runningCallApps.isEmpty {
-                Picker(selection: $callAppID) {
-                    Text("All apps").tag("")
-                    ForEach(model.runningCallApps, id: \.bundleID) { app in Text(app.label).tag(app.bundleID) }
-                } label: { Text("Call audio").rosText(.s, .muted) }
                     .onChange(of: callAppID) { touched = true }
-                    .help("Filled in from the call that is running. Change it only if it is wrong.")
-            }
-            Picker(selection: $templateID) {
-                Text(suggestedTemplateLabel).tag("")
-                ForEach(model.catalog.all, id: \.id) { t in Text(t.name).tag(t.id) }
-            } label: { Text("Template").rosText(.s, .muted) }
-                .help("Filled in from the calendar event's title. Change it only if it is wrong.")
+                }
+                PickRow(title: "Template", value: templateName,
+                        help: "Filled in from the calendar event's title. Change it only if it is wrong.") {
+                    Picker("Template", selection: $templateID) {
+                        Text(suggestedTemplateLabel).tag("")
+                        ForEach(model.catalog.all, id: \.id) { t in Text(t.name).tag(t.id) }
+                    }
+                    .pickerStyle(.inline)
+                }
             }
             RecentList(model: model)
+            // The calendar is context, not the reason the window is open, so
+            // it is one line at the foot that can be hidden for this session.
+            if let match = model.calendarMatch, hiddenEvent != match.event.id {
+                let l = CalendarCardText.lines(match.event, now: Date(), timeZone: .current)
+                CalendarLine(title: match.suggestedTitle, detail: "\(l.heading) · \(l.detail)",
+                             hideHelp: "Hide this line. Matu still titles the recording from this event.") {
+                    hiddenEvent = match.event.id
+                }
+            } else if model.calendarMatch == nil, let issue = model.calendarIssue, !hiddenIssue {
+                let c = CalendarCallout.make(issue)
+                CalendarLine(title: c.leadIn, detail: nil, help: c.body,
+                             link: c.lineActionTitle.map { t in (t, { run(c.action) }) },
+                             hideHelp: "Hide this line until Matu is opened again.") { hiddenIssue = true }
+            }
         }
         .onAppear(perform: prefill)
         .onChange(of: model.runningCallApps.map(\.bundleID)) { prefill() }
     }
 
     @ViewBuilder private func recordButton(_ b: RecordButton) -> some View {
-        let label = HStack(spacing: Ros.space(.s2)) {
-            GlyphIcon(glyph: b.mode == .call ? .recordCall : .recordInPerson, size: Theme.Icon.button)
+        // The design: a 15-point line icon, the title at body size and
+        // regular weight, the detail at 12 points, the shortcut in mono.
+        let label = HStack(spacing: 10) {
+            LineIconView(icon: b.mode == .call ? .call : .mic)
             VStack(alignment: .leading, spacing: 0) {
-                Text(b.title)
-                Text(b.detail).font(Ros.font(.s)).opacity(0.85)
+                Text(b.title).font(Ros.font(.m)).frame(minHeight: 20)
+                Text(b.detail).font(Ros.font(.xs)).opacity(0.85).frame(minHeight: 17)
             }
-            Spacer()
-            if let k = b.shortcut { Text(k).font(Ros.font(.s)) }
+            Spacer(minLength: 0)
+            if let k = b.shortcut { Text(k).font(Ros.mono(points: 11.5)).opacity(0.8) }
         }
         .frame(maxWidth: .infinity)
         let action = {
             let app = b.mode == .call ? model.runningCallApps.first { $0.bundleID == callAppID } : nil
             Task { await model.startRecording(mode: b.mode, callApp: app, templateID: templateID.isEmpty ? nil : templateID) }
         }
-        Group {
-            if b.isDetected {
-                Button(action: action) { label }.buttonStyle(PrimaryButtonStyle())
-            } else {
-                Button(action: action) { label }.buttonStyle(OutlineButtonStyle())
-            }
-        }
-        .disabled(model.recorder.phase != .idle)
+        Button(action: action) { label }
+            .buttonStyle(RecordButtonStyle(primary: b.isDetected))
+            .disabled(model.recorder.phase != .idle)
         .accessibilityLabel(b.title + ", " + b.detail)
+    }
+
+    /// The chosen call app's name alone: the open menu gives the full label.
+    private var callAppName: String {
+        model.runningCallApps.first { $0.bundleID == callAppID }?.name ?? "All apps"
+    }
+
+    private var templateName: String {
+        templateID.isEmpty ? suggestedTemplateLabel : model.catalog.template(templateID)?.name ?? suggestedTemplateLabel
     }
 
     private var suggestedTemplateLabel: String {
         if let m = model.calendarMatch, let t = model.catalog.template(m.templateID) { return "\(t.name) (from title)" }
         let d = model.catalog.template(model.settings.defaultTemplateID)?.name ?? "Default"
         return "\(d) (default)"
+    }
+
+    private func run(_ action: CalendarCallout.Action?) {
+        switch action {
+        case .allowAccess: Task { await model.requestCalendarAccess() }
+        case .openSystemSettings: model.open(.openCalendarSettings)
+        case nil: break
+        }
     }
 
     private func prefill() {
@@ -190,8 +204,12 @@ struct RecentList: View {
     var body: some View {
         let recent = Array(model.listing.meetings.prefix(3))
         if !recent.isEmpty {
-            VStack(alignment: .leading, spacing: Ros.space(.s2)) {
-                SectionLabel(text: "Recent")
+            let days = LibraryGrouper(clock: SystemClock(), timeZone: .current)
+            VStack(alignment: .leading, spacing: 0) {
+                // The design's heading: 11.5 points, dim, small capitals, no rule.
+                Text("RECENT").font(Ros.font(points: 11.5, semibold: true)).tracking(Theme.tracking * 11.5)
+                    .foregroundStyle(Color.ros(.dim)).frame(minHeight: 17)
+                    .accessibilityAddTraits(.isHeader).accessibilityLabel("Recent")
                 ForEach(recent, id: \.id) { m in
                     Button {
                         model.selectedMeetingID = m.id
@@ -200,9 +218,10 @@ struct RecentList: View {
                         HStack {
                             Text(m.title).rosText(.s).lineLimit(1)
                             Spacer()
-                            Text(LibraryGrouper(clock: SystemClock(), timeZone: .current).dayLabel(for: m.createdAt))
-                                .rosText(.xs, .muted)
+                            Text(days.recentLabel(for: m)).font(Ros.font(points: 11)).foregroundStyle(Color.ros(.muted))
                         }
+                        .frame(minHeight: 19)
+                        .padding(.vertical, 3)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -408,21 +427,129 @@ struct AfterStopView: View {
 
 /// The calendar callout in the recorder: why titles are not filled in, and a
 /// button the user clicks to fix it. Nothing here asks for access on its own.
-struct CalendarCalloutView: View {
-    let model: AppModel
-    let callout: CalendarCallout
+/// The calendar as one line: an event Matu matched, or why it cannot read
+/// the calendar, with an optional link and a button that hides the line.
+struct CalendarLine: View {
+    let title: String
+    let detail: String?
+    var help: String?
+    var link: (String, () -> Void)?
+    let hideHelp: String
+    let onHide: () -> Void
 
     var body: some View {
-        Callout(leadIn: callout.leadIn, text: callout.body, fill: .raised) {
-            if let title = callout.actionTitle, let action = callout.action {
-                Button(title) {
-                    switch action {
-                    case .allowAccess: Task { await model.requestCalendarAccess() }
-                    case .openSystemSettings: model.open(.openCalendarSettings)
-                    }
-                }
-                .buttonStyle(SecondaryButtonStyle())
+        // The design: 12.5-point muted text on the raised colour, a 6-point
+        // radius, the link in the accent colour, a 12-point x in a 22-point button.
+        HStack(spacing: Ros.space(.s2)) {
+            LineIconView(icon: .cal).foregroundStyle(Color.ros(.muted))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(Ros.font(points: 12.5, semibold: detail != nil)).frame(minHeight: 18)
+                    .foregroundStyle(Color.ros(detail == nil ? .muted : .text)).lineLimit(1)
+                if let detail { Text(detail).rosText(.xs, .muted).lineLimit(1) }
             }
+            .help(help ?? "")
+            Spacer(minLength: 0)
+            if let link {
+                Button(action: link.1) { Text(link.0).font(Ros.font(.s)).foregroundStyle(Color.ros(.accent)) }
+                    .buttonStyle(.plain).fixedSize()
+            }
+            Button(action: onHide) {
+                LineIconView(icon: .x, size: 12).frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(Color.ros(.muted))
+            .help(hideHelp)
+            .accessibilityLabel("Hide calendar line")
+        }
+        .padding(.horizontal, Ros.space(.s2)).padding(.vertical, 6)
+        .background(Color.ros(.raised), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.ros(.line), lineWidth: Theme.Stroke.hairline))
+    }
+}
+
+/// One setting in the menu bar: the label on the left and the choice on the
+/// right as a small bordered menu, the full width of the window.
+struct PickRow<Content: View>: View {
+    let title: String
+    let value: String
+    let help: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        // The design: 12.5-point text, the value in a small raised box with
+        // a filled ▾, not a chevron.
+        HStack(spacing: Ros.space(.s2)) {
+            Text(title).font(Ros.font(points: 12.5)).foregroundStyle(Color.ros(.muted))
+            Spacer(minLength: Ros.space(.s2))
+            Menu {
+                content()
+            } label: {
+                Text("\(value) ▾").font(Ros.font(points: 12.5)).foregroundStyle(Color.ros(.text)).lineLimit(1)
+                .padding(.horizontal, Ros.space(.s2)).frame(minHeight: 18)
+                .background(Color.ros(.raised), in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.ros(.edge), lineWidth: Theme.Stroke.hairline))
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(help)
+            .accessibilityLabel("\(title): \(value)")
+        }
+    }
+}
+
+/// A footer button in the menu bar: the icon above a small label, with at
+/// least a 28-point target.
+struct FooterButton: View {
+    let title: String
+    let icon: LineIcon
+    let help: String
+    let action: () -> Void
+    @ViewState private var hover = false
+
+    var body: some View {
+        // The design: a 15-point icon over an 11-point muted label, padded
+        // 4 by 8, at least 56 wide, the raised colour on hover.
+        Button(action: action) {
+            VStack(spacing: 2) {
+                LineIconView(icon: icon)
+                Text(title).font(Ros.font(points: 11))
+            }
+            .foregroundStyle(Color.ros(.muted))
+            .padding(.vertical, 4).padding(.horizontal, Ros.space(.s2))
+            .frame(minWidth: 56, minHeight: 28)
+            .background(hover ? Color.ros(.raised) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(help)
+        .accessibilityLabel(title)
+    }
+}
+
+/// The design's record button: padded 10 by 12, a 6-point radius, filled in
+/// the primary colour when its call app is running and the secondary one
+/// otherwise. The label sets its own type, so the title stays regular weight.
+struct RecordButtonStyle: ButtonStyle {
+    let primary: Bool
+
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration, primary: primary) }
+
+    private struct Styled: View {
+        let configuration: Configuration
+        let primary: Bool
+        @Environment(\.isEnabled) private var enabled
+        @ViewState private var hover = false
+
+        var body: some View {
+            let active = hover || configuration.isPressed
+            let fill: ColorRole = !enabled ? .band
+                : primary ? (active ? .primaryHover : .primary) : (active ? .secondaryHover : .secondary)
+            configuration.label
+                .foregroundStyle(Color.ros(enabled ? (primary ? .onPrimary : .onSecondary) : .disabled))
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(Color.ros(fill), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+                .onHover { hover = $0 }
         }
     }
 }

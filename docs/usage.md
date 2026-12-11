@@ -104,7 +104,7 @@ Open the menu bar icon. There are two record buttons:
   **Call audio** lets you correct which app is recorded.
 - **Record in person** records the microphone only, for a meeting in a room.
 
-⌘⇧R starts the filled button. **Template** chooses how the summary is laid
+⇧⌘R starts the filled button. **Template** chooses how the summary is laid
 out; it is filled in from the calendar event's title when the calendar is on.
 
 While recording you can **Pause**, **Resume** and **Stop**. **Mark** (⌘⇧M)
@@ -228,7 +228,9 @@ There are three places to say who spoke. Names show in the summary at once;
 the transcript file is not changed.
 
 - **The People panel** on the summary tab lists each voice on the call with
-  a play button and a name picker. A name Matu guessed ends in "?"; click
+  a play button and a name picker. The play button plays that voice's
+  longest line, up to 8 seconds, and becomes a stop button while it plays.
+  A name Matu guessed ends in "?"; click
   **Accept** to keep it.
 - **In the transcript**, click a speaker's name. **Who said this?** covers
   that line and the lines under it; press a number for one of the people
@@ -244,21 +246,62 @@ found in the meeting with its speaking time and longest line. Tag a whole
 voice in one choice. Saving keeps a sample of that voice, so later meetings
 suggest "Sounds like …", which you **Accept** or change. Matu names a voice
 by itself only for a meeting where you answered **Who was here?**, and only
-as one of the people you ticked (see [Who was here?](#who-was-here)).
+as one of the people you ticked (see [Who was here?](#who-was-here)). Once
+you have answered, "Sounds like …" also suggests only the people you
+ticked.
+
+A person's voice is the average of their samples, leaving out any sample
+marked **Doesn't sound like the others** (see People below), so one wrong
+tag does not pull their voice towards someone else. When Matu keeps a
+sample, it leaves out turns shorter than a second if longer ones are there,
+and turns that sound unlike the rest of that voice.
 
 ### People
 
 **People** (in the menu bar and in Settings) is the list of people you tag.
 Each has a name, a **Role** and **Notes**; the name and role go into
-summaries. Under them, **Voice** says how many samples of the person's voice
+summaries. The pencil beside the name edits all three. Under them, **Voice** says how many samples of the person's voice
 Matu keeps and where it last heard them, or **Not learnt yet**, and lists
 the meetings they were at. **Play a sample** plays one line you tagged as
-the person, up to eight seconds, from the newest meeting whose audio is
+the person (the round button on the voice card), up to eight seconds, from the newest meeting whose audio is
 still kept, so you can hear whether Matu learnt the right voice. Matu keeps
 no separate copy of a voice: if the audio of every meeting with a sample has
-been deleted, the card says there is nothing to play. **Merge into** moves every tag of one person to another.
-**Delete** removes a person; lines tagged with them go back to the track's
+been deleted, the card says there is nothing to play. Your own recording,
+below, is the one exception.
+
+**Checking the samples.** Under the voice, the card lists each meeting a
+sample came from, newest first, with a small play button for the line it was
+learnt from. With three or more samples, Matu compares each one with the
+rest and marks any that is much less alike **Doesn't sound like the others**,
+listed first. That mark is a hint, not a verdict: a sample from a noisy room
+can be marked while still being the right person. If a sample is someone
+else, click **Not** _name_. That removes the person's tag from that voice in
+that meeting and saves, so the sample is gone and saving the meeting again
+does not bring it back. The voice then shows in the meeting as untagged, to
+tag as whoever it really was. A sample whose meeting was deleted is just
+removed. **Forget voice…** (also in the ⋯ menu) removes all of a person's
+samples at once; their tags in meetings stay, so saving a meeting's tags
+again learns from it again.
+
+In the ⋯ menu beside the name, **Merge into**
+moves every tag of one person to another, and **Delete** removes a person; lines tagged with them go back to the track's
 name.
+
+**Your own voice.** On a call your microphone track is you, so Matu never
+needs your voice there. An in-person recording has one microphone for the
+whole room, so Matu can only name your lines if it knows your voice. On the
+**Me** card, **Record my voice…** opens a short passage to read aloud: click
+**Record**, read it at your usual pace (about 20 seconds; Matu needs at
+least 8), then **Stop**. Matu learns your voice with the same voice model it
+uses for meetings and keeps it as a sample of Me. The button needs the voice
+models; until they are downloaded the card offers the download instead.
+Once Me has samples, the card shows how many, **Play a sample** plays your
+newest recording, **Record again…** adds another (Matu keeps samples from your five
+newest recordings, and the audio of only the newest), and **Forget my voice** removes every voice sample of Me,
+from recordings and from lines you tagged as Me, and deletes the recording.
+Nobody else's samples change. Matu suggests Me only for voices in a room
+recording, never for the other side of a call. Tagging one of your own room
+lines as Me also teaches Matu your voice.
 
 ### Ask this meeting
 
@@ -276,21 +319,21 @@ local model. **Copy** it into your mail app; Matu sends nothing.
 
 Settings has six panes, chosen in its sidebar.
 
-| Pane              | Section                         | What it holds                                                                                                                                                                        |
-| ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| General           | Appearance                      | **Theme**: Light (the default), Dark or Match system.                                                                                                                                |
-| General           | Calendar, consent & other tools | **Use my calendar** to fill in title, attendees and template; **Name the other person on one-to-one calls**; the **Consent message**.                                                |
-| General           | Phone recordings                | The inbox switch and folder.                                                                                                                                                         |
-| Recording         | Transcription & recording       | **Language**, **Download speech model**, **Microphone**, the notepad and call-prompt switches, and the **Start / stop** and **Mark** shortcuts.                                      |
-| Recording         | Permissions                     | Microphone, Screen & System Audio Recording, Calendar.                                                                                                                               |
-| Summaries         | Summaries · local model         | **Server**, **Address**, **Model**, **Test**, **Context length (tokens)**, **Find servers on this Mac**. The meeting text is sent only to this address.                              |
-| Summaries         | Download models                 | Shown for Ollama: **Download** for Gemma 4 26B and Gemma 4 12B, **Other model** for any library name, a progress bar and **Stop**.                                                   |
-| Summaries         | Processing speed                | **Work**: gently on the efficiency cores, gently until the Mac is idle (the default), or full speed; and **Idle for**.                                                               |
-| Summaries         | When to summarise               | **Summarise**: right after transcription, when the Mac is idle, after a set time, or between two times; and **Wait until the model fits in free memory** (on by default).            |
-| Summaries         | Summary templates               | Built-in templates (General, Advisor sync / 1:1, Stand-up, Interview, Lecture / seminar). **Edit prompt** changes sections and instructions; **New template…** and **Make default**. |
-| People & Voices   | People                          | **Open People**; **Ask who was here after recording** (on by default); **Recognise voices** and **Download voice models** (about 22 MB, downloaded only when you click).             |
-| Privacy & Storage | Storage                         | **Meetings folder** (`~/Meetings` by default) and **Keep audio**: Forever, or delete the audio after 7, 30 or 90 days. Transcripts and summaries are kept.                           |
-| Advanced          | AI tools (MCP)                  | **Copy setup command** or **Copy JSON** to let an AI tool read your meetings.                                                                                                        |
+| Pane              | Section                         | What it holds                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General           | Appearance                      | **Theme**: Light (the default), Dark or Match system.                                                                                                                                                                                        |
+| General           | Calendar, consent & other tools | **Use my calendar** to fill in title, attendees and template; **Name the other person on one-to-one calls**; the **Consent message**.                                                                                                        |
+| General           | Phone recordings                | The inbox switch and folder.                                                                                                                                                                                                                 |
+| Recording         | Transcription & recording       | **Language**, **Download speech model**, **Microphone**, the notepad and call-prompt switches, and the **Start / stop** and **Mark** shortcuts.                                                                                              |
+| Recording         | Permissions                     | Microphone, Screen & System Audio Recording, Calendar.                                                                                                                                                                                       |
+| Summaries         | Summaries · local model         | **Server**, **Address**, **Model**, **Test**, **Context length (tokens)**, **Find servers on this Mac**. The meeting text is sent only to this address.                                                                                      |
+| Summaries         | Download models                 | Shown for Ollama: **Download** for Gemma 4 26B and Gemma 4 12B, **Other model** for any library name, a progress bar and **Stop**.                                                                                                           |
+| Summaries         | Processing speed                | **Work**: gently on the efficiency cores, gently until the Mac is idle (the default), or full speed; and **Idle for**.                                                                                                                       |
+| Summaries         | When to summarise               | **Summarise**: right after transcription, when the Mac is idle, after a set time, or between two times; and **Wait until the model fits in free memory** (on by default).                                                                    |
+| Summaries         | Summary templates               | Built-in templates (General, Advisor sync / 1:1, Stand-up, Interview, Lecture / seminar). **Edit prompt** changes sections and instructions; **New template…** and **Make default**.                                                         |
+| People & Voices   | People                          | **Open People**; **Ask who was here after recording** (on by default); **Recognise voices** and **Download and turn on** for the voice models (about 22 MB, downloaded only when you click); **Voices learnt** says whose voices Matu knows. |
+| Privacy & Storage | Storage                         | **Meetings folder** (`~/Meetings` by default) and **Keep audio**: Forever, or delete the audio after 7, 30 or 90 days. Transcripts and summaries are kept.                                                                                   |
+| Advanced          | AI tools (MCP)                  | **Copy setup command** or **Copy JSON** to let an AI tool read your meetings.                                                                                                                                                                |
 
 **How Matu works**, at the foot of the Settings sidebar and in **Help**,
 explains the whole pipeline on one page.
@@ -334,7 +377,7 @@ Off by default. When on, Matu splits each recording into voices on this
 Mac and suggests who spoke from voices you have tagged before. It needs the
 voice models (pyannote segmentation, WeSpeaker and VBx through FluidAudio,
 CC BY 4.0), which are downloaded from Hugging Face only when you click
-**Download voice models**. With the voice models, the answer to **Who was
+**Download and turn on** in Settings ▸ People & Voices. With the voice models, the answer to **Who was
 here?** sets how many voices Matu listens for.
 
 ## Letting AI tools read your meetings (MCP)
@@ -351,5 +394,7 @@ when an AI tool starts it, and it never writes to the meetings folder.
 Each meeting is a folder of plain files under the meetings folder:
 `meeting.json`, the audio (`mic.caf`, and `system.caf` for a call), the notes,
 transcript and summary as Markdown with JSON beside them, and `speakers.json`
-once you tag who spoke. People are in `personas.json` in the meetings folder.
+once you tag who spoke. People are in `personas.json` in the meetings folder. Your newest voice
+recording, if you made one, is
+`~/Library/Application Support/Matu/Voice signature/signature.caf`.
 Settings are in `~/Library/Application Support/Matu/settings.json`.

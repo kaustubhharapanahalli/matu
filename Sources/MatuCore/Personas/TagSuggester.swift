@@ -133,7 +133,7 @@ public enum TagSuggester {
         }
         return TagSuggestions(tracks: tracks, people: people,
                               voices: voiceSuggestions(transcript: transcript, current: current, book: book,
-                                                       voices: voices))
+                                                       voices: voices, present: meeting.present))
     }
 
     static func attendees(_ meeting: Meeting, _ book: PersonaBook) -> [PersonSuggestion] {

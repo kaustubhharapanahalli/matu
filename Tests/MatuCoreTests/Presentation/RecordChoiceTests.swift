@@ -4,22 +4,22 @@ import Testing
 
 @Suite("Record buttons")
 struct RecordChoiceTests {
-    @Test("A running call app makes Record call the filled default with ⌘⇧R")
+    @Test("A running call app makes Record call the filled default with ⇧⌘R")
     func callDetected() {
         let b = RecordChoice.buttons(runningCallApps: ["Zoom"])
         #expect(b.map(\.mode) == [.call, .inPerson])
         #expect(b.map(\.title) == ["Record call", "Record in person"])
-        #expect(b.map(\.detail) == ["Zoom detected", "Microphone only"])
+        #expect(b.map(\.detail) == ["Zoom detected", "Uses this Mac's microphone"])
         #expect(b.map(\.isDetected) == [true, false])
-        #expect(b.map(\.shortcut) == ["⌘⇧R", nil])
+        #expect(b.map(\.shortcut) == ["⇧⌘R", nil])
     }
 
     @Test("No call app makes Record in person the default")
     func noCall() {
         let b = RecordChoice.buttons(runningCallApps: [])
-        #expect(b.map(\.detail) == ["No call app running", "Microphone only"])
+        #expect(b.map(\.detail) == ["No call app running", "Uses this Mac's microphone"])
         #expect(b.map(\.isDetected) == [false, true])
-        #expect(b.map(\.shortcut) == [nil, "⌘⇧R"])
+        #expect(b.map(\.shortcut) == [nil, "⇧⌘R"])
     }
 
     @Test("Several call apps are named in order")
@@ -28,7 +28,7 @@ struct RecordChoiceTests {
                 == "Zoom, Microsoft Teams detected")
     }
 
-    @Test("⌘⇧R starts the detected mode, the same one the filled button shows")
+    @Test("⇧⌘R starts the detected mode, the same one the filled button shows")
     func shortcutMatchesButton() {
         for apps in [[], ["Zoom"]] as [[String]] {
             let filled = RecordChoice.buttons(runningCallApps: apps).first { $0.isDetected }!

@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import os
 import MatuCore
+import MatuObjC
 import ScreenCaptureKit
 
 /// One live audio input (microphone or system audio). Abstracted so the
@@ -64,9 +65,18 @@ struct SystemPermissions: CapturePermissionChecking {
 /// source then reopens on the new default input, converts its buffers to the
 /// starting format, and calls `onRestart` before the first of them. Only if
 /// no input can be opened after a few tries does it call `onError`.
+///
+/// While a device is switching, the input node can report its old format
+/// while the hardware already runs a new one: AirPods move to Bluetooth
+/// hands-free at 24 kHz while the node still says 48 kHz. Installing a tap
+/// then raises an Objective-C exception that Swift cannot catch, which
+/// crashed Matu. ``tapFormat(hardware:client:)`` refuses that state first,
+/// as an ordinary error the reopen loop retries.
 final class MicSource: AudioSource, @unchecked Sendable {
-    /// How many times to try opening the new input after a change.
-    static let reopenAttempts = 5
+    /// How many times to try opening the new input after a change. The
+    /// waits between them add up to 6.2 s, longer than the 3 s Core Audio
+    /// waits for a Bluetooth headset to change format.
+    static let reopenAttempts = 6
     /// The wait before the first retry; it doubles each time. A device that
     /// is still connecting often reports no input for a moment.
     static let firstRetryDelay = 0.2
@@ -121,17 +131,22 @@ final class MicSource: AudioSource, @unchecked Sendable {
     /// - Parameter beforeStart: Called once the tap is in place, before any
     ///   buffer can arrive.
     private func open(target: AVAudioFormat, beforeStart: () -> Void = {}) throws {
-        let format = try bufferFormat()
+        let format = try Self.tapFormat(hardware: engine.inputNode.inputFormat(forBus: 0),
+                                        client: try bufferFormat())
         let converter = try BufferConverter(from: format, to: target)
         let onBuffer = self.onBuffer
         let onError = self.onError
         let reported = OSAllocatedUnfairLock(initialState: false)
-        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
-            do {
-                if let converted = try converter.convert(buffer) { onBuffer?(converted) }
-            } catch {
-                let first = reported.withLock { done in defer { done = true }; return !done }
-                if first { onError?("The microphone's audio could not be converted: \(error)") }
+        // The format check above narrows the window but cannot close it: the
+        // device can still change before this call, which then raises.
+        try catchingObjCException {
+            engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
+                do {
+                    if let converted = try converter.convert(buffer) { onBuffer?(converted) }
+                } catch {
+                    let first = reported.withLock { done in defer { done = true }; return !done }
+                    if first { onError?("The microphone's audio could not be converted: \(error)") }
+                }
             }
         }
         beforeStart()
@@ -142,6 +157,23 @@ final class MicSource: AudioSource, @unchecked Sendable {
             engine.inputNode.removeTap(onBus: 0)
             throw RecorderError.sourceFailed("microphone: \(error.localizedDescription)")
         }
+    }
+
+    /// The format to tap the input in, once the input node agrees with the
+    /// hardware.
+    /// - Parameters:
+    ///   - hardware: The input node's input format (the device).
+    ///   - client: Its output format, which the tap must use.
+    /// - Returns: `client`.
+    /// - Throws: ``RecorderError/sourceFailed(_:)`` when the two differ in
+    ///   sample rate or channel count, because the device is still changing.
+    static func tapFormat(hardware: AVAudioFormat, client: AVAudioFormat) throws -> AVAudioFormat {
+        guard hardware.sampleRate == client.sampleRate, hardware.channelCount == client.channelCount else {
+            throw RecorderError.sourceFailed(
+                "microphone is still changing (device \(Int(hardware.sampleRate)) Hz, \(hardware.channelCount) ch; "
+                    + "engine \(Int(client.sampleRate)) Hz, \(client.channelCount) ch)")
+        }
+        return client
     }
 
     /// After a device change: reopens on the new input, retrying while it

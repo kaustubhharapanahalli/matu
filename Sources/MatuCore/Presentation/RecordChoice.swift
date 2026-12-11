@@ -15,10 +15,10 @@ public struct RecordButton: Hashable, Sendable {
 }
 
 /// Chooses which record button is the default: "Record call" when a call app
-/// is running, "Record in person" otherwise. ⌘⇧R starts the same one.
+/// is running, "Record in person" otherwise. ⇧⌘R starts the same one.
 public enum RecordChoice {
     /// The global shortcut's label.
-    public static let shortcut = "⌘⇧R"
+    public static let shortcut = "⇧⌘R"
 
     /// The mode the filled button and the shortcut start.
     /// - Parameter runningCallApps: Names of running call apps.
@@ -35,7 +35,7 @@ public enum RecordChoice {
             RecordButton(mode: .call, title: "Record call",
                          detail: call ? "\(apps.joined(separator: ", ")) detected" : "No call app running",
                          isDetected: call, shortcut: call ? shortcut : nil),
-            RecordButton(mode: .inPerson, title: "Record in person", detail: "Microphone only",
+            RecordButton(mode: .inPerson, title: "Record in person", detail: "Uses this Mac's microphone",
                          isDetected: !call, shortcut: call ? nil : shortcut),
         ]
     }

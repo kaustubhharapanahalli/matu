@@ -13,13 +13,16 @@ struct LibraryView: View {
     @ViewState private var searchError: UserMessage?
     @ViewState private var jump: Double?
     @ViewState private var ask = AskInspectorState()
+    @ViewState private var columns: NavigationSplitViewVisibility = .all
+    @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 260, ideal: 290)
-                .searchable(text: $query, placement: .sidebar, prompt: "Search meetings")
+                .navigationSplitViewColumnWidth(min: 230, ideal: 250)
                 .onChange(of: query) { runSearch() }
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 ForEach(model.banners) { b in BannerView(banner: b, model: model).padding(.horizontal) }
@@ -32,6 +35,21 @@ struct LibraryView: View {
             }
             .background(Color.ros(.page))
         }
+        // The design's sidebar button is a plain line icon, not the system's
+        // glass circle. It sits on the window, so it stays when the sidebar
+        // is hidden.
+        .toolbar(removing: .sidebarToggle)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation { columns = columns == .detailOnly ? .all : .detailOnly }
+                } label: { LineIconView(icon: .side) }
+                    .buttonStyle(TitlebarButtonStyle())
+                    .help("Show or hide the sidebar")
+                    .accessibilityLabel("Toggle sidebar")
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .tint(Color.ros(.accent))
         .onAppear { model.refreshLibrary() }
     }
@@ -40,46 +58,104 @@ struct LibraryView: View {
         model.listing.meetings.filter { filter.includes($0, openActions: model.openActionCount($0)) }
     }
 
+    /// The design's sidebar: search, pill filters, then the meetings in
+    /// groups, on the panel colour. Rows are drawn here rather than by a
+    /// system list, whose selection colour is the system accent and not the
+    /// design's focus fill.
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 6) {
+            searchField
             FilterBar(selection: $filter)
-                .padding(.horizontal, Ros.space(.s3)).padding(.top, Ros.space(.s2)).padding(.bottom, Ros.space(.s3))
             let empty = LibraryEmptyState.of(total: model.listing.meetings.count,
                                              shown: searching ? (report?.hits.count ?? 0) : shownMeetings.count,
                                              query: query, filter: filter)
-            // The empty state is a row of the list rather than a view in its
-            // place: a sidebar column without a list rendered blank in the
-            // offscreen renders, and the list keeps the column's layout.
-            List(selection: $model.selectedMeetingID) {
-                if let empty, model.listError == nil {
-                    emptyView(empty).listRowBackground(Color.clear)
-                } else {
-                    if let e = model.listError { MessageView(message: e, model: model) }
-                    if searching { searchResults } else { meetingSections }
-                    if !model.listing.problems.isEmpty {
-                        Section {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if let empty, model.listError == nil {
+                        emptyView(empty).padding(.horizontal, Ros.space(.s2))
+                    } else {
+                        if let e = model.listError { MessageView(message: e, model: model) }
+                        if searching { searchResults } else { meetingSections }
+                        if !model.listing.problems.isEmpty {
+                            groupHeader("Folders that could not be read")
                             ForEach(model.listing.problems, id: \.folderName) { p in
-                                Label { Text(MeetingRowText.problem(p)).rosText(.s, .badInk) } icon: {
-                                    Image(systemName: "xmark.circle").foregroundStyle(Color.ros(.badMark))
-                                }
+                                Text(MeetingRowText.problem(p)).font(Ros.font(.xs)).foregroundStyle(Color.ros(.badInk))
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
                             }
-                        } header: { Text("Folders that could not be read").rosText(.s, .muted, semibold: true) }
+                        }
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
+            .scrollIndicators(.automatic)
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.downArrow) { moveSelection(1) }
+            .onKeyPress(.upArrow) { moveSelection(-1) }
+            .accessibilityLabel("Meetings")
             if empty?.showsImport != true {
-                Rectangle().fill(Color.ros(.line)).frame(height: Theme.Stroke.hairline)
                 Button(action: importFile) {
-                    Label("Import audio or video file…", systemImage: "square.and.arrow.down")
+                    HStack(spacing: 6) {
+                        LineIconView(icon: .imp)
+                        Text("Import audio or video file…")
+                    }
+                    .font(Ros.font(points: 12.5)).foregroundStyle(Color.ros(.muted))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                // Muted, not accent: accent on the panel is below 4.5:1 (ThemeTests).
-                .buttonStyle(QuietButtonStyle())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Ros.space(.s4)).padding(.vertical, Ros.space(.s3))
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6).padding(.top, 8).padding(.bottom, 2)
+                .overlay(alignment: .top) { Rectangle().fill(Color.ros(.line)).frame(height: 1) }
             }
         }
-        .background(Color.ros(.panel))
+        .padding(.horizontal, 8).padding(.vertical, 10)
+        .background(Color.ros(.panel).ignoresSafeArea())
+        .background { Button("") { searchFocused = true }.keyboardShortcut("f").hidden() }
+    }
+
+    /// The design's search box: raised, a line border, radius 6, 12.5 pt.
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            TextField("Search meetings", text: $query)
+                .textFieldStyle(.plain)
+                .font(Ros.font(points: 12.5)).foregroundStyle(Color.ros(.text))
+                .focused($searchFocused)
+                .onKeyPress(.downArrow) { listFocused = true; return moveSelection(1) }
+            if !query.isEmpty {
+                Button { query = "" } label: { LineIconView(icon: .x, size: 11) }
+                    .buttonStyle(.plain).foregroundStyle(Color.ros(.dim))
+                    .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Color.ros(.raised), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.ros(.line), lineWidth: 1))
+        .help("Search titles, summaries and transcripts (⌘F)")
+    }
+
+    /// The meetings in the order shown, for the arrow keys.
+    private var orderedIDs: [String] {
+        if searching { return report?.hits.map(\.meetingID) ?? [] }
+        let grouper = LibraryGrouper(clock: SystemClock(), timeZone: .current)
+        return grouper.sections(shownMeetings).flatMap { $0.meetings.map(\.id) }
+    }
+
+    private func moveSelection(_ step: Int) -> KeyPress.Result {
+        var ids: [String] = []
+        for id in orderedIDs where !ids.contains(id) { ids.append(id) }
+        guard !ids.isEmpty else { return .ignored }
+        let now = model.selectedMeetingID.flatMap { ids.firstIndex(of: $0) }
+        let next = now.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)
+        model.selectedMeetingID = ids[next]
+        return .handled
+    }
+
+    /// The design's group heading: 11 pt semibold capitals in the dim colour.
+    private func groupHeader(_ title: String) -> some View {
+        Text(title.uppercased()).font(Ros.font(points: 11, semibold: true))
+            .tracking(Theme.tracking * 11).foregroundStyle(Color.ros(.dim))
+            .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
+            .accessibilityLabel(title).accessibilityAddTraits(.isHeader)
     }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -101,11 +177,11 @@ struct LibraryView: View {
     @ViewBuilder private var meetingSections: some View {
         let grouper = LibraryGrouper(clock: SystemClock(), timeZone: .current)
         ForEach(grouper.sections(shownMeetings), id: \.group) { section in
-            Section {
-                ForEach(section.meetings, id: \.id) { m in
-                    MeetingRow(model: model, meeting: m, dayLabel: grouper.dayLabel(for: m.createdAt)).tag(m.id)
-                }
-            } header: { Text(section.group.title).rosText(.s, .muted, semibold: true) }
+            groupHeader(section.group.title)
+            ForEach(section.meetings, id: \.id) { m in
+                MeetingRow(model: model, meeting: m, dayLabel: grouper.dayLabel(for: m.createdAt),
+                           selected: model.selectedMeetingID == m.id) { model.selectedMeetingID = m.id }
+            }
         }
     }
 
@@ -117,20 +193,27 @@ struct LibraryView: View {
                     model.selectedMeetingID = hit.meetingID
                     jump = hit.time
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(hit.meetingTitle).rosText(.m, semibold: true)
-                        Text(hit.snippet).rosText(.s, .muted).lineLimit(2)
-                        if let t = hit.time { Text(TimeDisplay.elapsed(t)).rosText(.xs, .muted).monospacedDigit() }
+                    let on = model.selectedMeetingID == hit.meetingID
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(hit.meetingTitle).font(Ros.font(points: 13.5)).foregroundStyle(Color.ros(.text))
+                        Text(hit.snippet).font(Ros.font(.xs)).foregroundStyle(Color.ros(on ? .text : .muted)).lineLimit(2)
+                        if let t = hit.time {
+                            Text(TimeDisplay.elapsed(t)).font(Ros.mono(points: 11)).foregroundStyle(Color.ros(.dim))
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(on ? Color.ros(.focusFill) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             if !r.problems.isEmpty {
-                Section {
-                    ForEach(r.problems, id: \.folderName) { p in
-                        Text(MeetingRowText.problem(p)).rosText(.s, .badInk)
-                    }
-                } header: { Text("Not searched").rosText(.s, .muted, semibold: true) }
+                groupHeader("Not searched")
+                ForEach(r.problems, id: \.folderName) { p in
+                    Text(MeetingRowText.problem(p)).font(Ros.font(.xs)).foregroundStyle(Color.ros(.badInk))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                }
             }
         }
     }
@@ -154,39 +237,33 @@ struct LibraryView: View {
     }
 }
 
-/// A sidebar row: title, then the day, length, kind and open actions. A
-/// failed or working meeting shows its state with an icon and a word.
+/// A sidebar row as the design draws it: a 13.5-point title over a 12-point
+/// subtitle, padded 6 by 8 with radius 6, on the focus fill when selected.
+/// A failed or working meeting shows its state with an icon and a word.
 struct MeetingRow: View {
     let model: AppModel
     let meeting: Meeting
     let dayLabel: String
-    /// `.increased` while the list draws its selection highlight under the row.
-    @Environment(\.backgroundProminence) private var prominence
+    let selected: Bool
+    let select: () -> Void
 
     var body: some View {
         let has = model.hasTranscript(meeting.id)
         let state = WorkState.of(meeting, hasTranscript: has)
-        if prominence == .increased {
-            // The list draws the selection in the system accent colour, which
-            // no theme ink is checked against; the system's own primary and
-            // secondary styles are, so the selected row uses them.
-            VStack(alignment: .leading, spacing: 2) {
-                Text(meeting.title).font(Ros.font(.m)).foregroundStyle(.primary).lineLimit(1)
-                HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s1)) {
-                    if state == .error || state == .offline {
-                        Image(systemName: state == .offline ? "powerplug" : "xmark.circle").font(.system(size: 11))
-                    }
-                    Text(MeetingRowText.subtitle(meeting, dayLabel: dayLabel, hasTranscript: has,
-                                                 openActions: model.openActionCount(meeting)))
-                        .lineLimit(2)
-                }
-                .font(Ros.font(.s)).foregroundStyle(.secondary)
+        Button(action: select) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(meeting.title).font(Ros.font(points: 13.5)).foregroundStyle(Color.ros(.text)).lineLimit(1)
+                    .frame(minHeight: 19.5)
+                subtitle(state, has: has).frame(minHeight: 17.5)
             }
-            .padding(.vertical, 2)
-            .contextMenu { menu }
-        } else {
-            plain(state, has: has)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(selected ? Color.ros(.focusFill) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu { menu }
     }
 
     @ViewBuilder private var menu: some View {
@@ -196,32 +273,19 @@ struct MeetingRow: View {
         Button("Move to Trash", role: .destructive) { model.moveToTrash(meeting.id) }
     }
 
-    private func plain(_ state: WorkState, has: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(meeting.title).rosText(.m).lineLimit(1)
-            switch state {
-            case .error, .offline:
-                Label {
-                    Text(MeetingRowText.subtitle(meeting, dayLabel: dayLabel, hasTranscript: has,
-                                                 openActions: model.openActionCount(meeting)))
-                        .rosText(.s, .badInk).lineLimit(2)
-                } icon: {
-                    Image(systemName: state == .offline ? "powerplug" : "xmark.circle")
-                        .font(.system(size: 11)).foregroundStyle(Color.ros(.badMark))
-                }
-            case .loading, .running:
-                HStack(spacing: Ros.space(.s1)) {
-                    Text(dayLabel).rosText(.s, .muted)
-                    StatePill(state: state)
-                }
-            default:
-                Text(MeetingRowText.subtitle(meeting, dayLabel: dayLabel, hasTranscript: has,
-                                             openActions: model.openActionCount(meeting)))
-                    .rosText(.s, .muted).lineLimit(2)
+    @ViewBuilder private func subtitle(_ state: WorkState, has: Bool) -> some View {
+        let text = MeetingRowText.subtitle(meeting, dayLabel: dayLabel, hasTranscript: has,
+                                           openActions: model.openActionCount(meeting))
+        switch state {
+        case .error, .offline:
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                LineIconView(icon: state == .offline ? .power : .x, size: 11)
+                    .foregroundStyle(Color.ros(.badMark)).accessibilityHidden(true)
+                Text(text).font(Ros.font(.xs)).foregroundStyle(Color.ros(.badInk)).lineLimit(2)
             }
+        default:
+            Text(text).font(Ros.font(.xs)).foregroundStyle(Color.ros(selected ? .text : .muted)).lineLimit(2)
         }
-        .padding(.vertical, 2)
-        .contextMenu { menu }
     }
 }
 
@@ -262,22 +326,22 @@ struct MeetingDetailView: View {
                 }
                 ScrollView {
                     HStack(alignment: .top, spacing: 0) {
-                        Spacer(minLength: 0)
-                        VStack(alignment: .leading, spacing: Ros.space(tab == .summary ? .s6 : .s5)) {
+                        VStack(alignment: .leading, spacing: tab == .summary ? 24 : Ros.space(.s5)) {
                             header(summary)
                             switch tab {
                             case .summary:
                                 SummaryPageView(model: model, meeting: meeting, summary: summary, jumpTo: go)
-                                if summary != nil { summariseAgain(summary: summary) }
+                                if summary != nil { summariseAgain(summary: summary).padding(.top, 4) }
                             case .transcript:
                                 ScreenplayView(model: model, meeting: meeting, player: player,
                                                onFixed: { n, name in fixToast = SpeakerFixToast(count: n, name: name) })
                             }
                         }
-                        .padding(.leading, marginWidth)
-                        .frame(maxWidth: Theme.pageWidth + marginWidth, alignment: .leading)
-                        .padding(.top, Ros.space(.s6)).padding(.bottom, Ros.space(.s7))
-                        .padding(.trailing, Ros.space(.s6))
+                        // The design's page: 72 left (the times hang in it), 32 right,
+                        // 28 top, 48 bottom, at most 664 wide, set to the left.
+                        .padding(.leading, 72).padding(.trailing, 32)
+                        .padding(.top, 28).padding(.bottom, 48)
+                        .frame(maxWidth: 664, alignment: .leading)
                         Spacer(minLength: 0)
                     }
                 }
@@ -293,19 +357,22 @@ struct MeetingDetailView: View {
         .background(Color.ros(.page))
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("", selection: $tab) {
-                    ForEach(DetailTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                PillSegments(selection: $tab, options: DetailTab.allCases, label: \.rawValue)
             }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .primaryAction) {
                 Button { withAnimation(Ros.animation(.medium, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { ask.toggle() } } label: {
-                    Label { Text("Ask") } icon: { GlyphIcon(glyph: .ask) }
-                        .labelStyle(.titleAndIcon)
+                    HStack(spacing: 6) { LineIconView(icon: .ask); Text("Ask") }
                 }
+                .buttonStyle(TitlebarButtonStyle(on: ask.isOpen))
                 .help(ask.isOpen ? "Close Ask this meeting" : "Ask this meeting")
             }
-            ToolbarItem(placement: .primaryAction) { moreMenu(has: model.hasTranscript(meeting.id), summary: summary) }
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
+                moreMenu(has: model.hasTranscript(meeting.id), summary: summary)
+                    .menuStyle(.button).buttonStyle(TitlebarButtonStyle())
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
         .focusedSceneValue(\.meetingActions, meetingActions(has: model.hasTranscript(meeting.id), summary: summary))
         .onAppear {
@@ -332,9 +399,8 @@ struct MeetingDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s1)) {
                 Text(meeting.title).rosText(.xl, semibold: true).textSelection(.enabled)
-                Button { newTitle = meeting.title; renaming = true } label: { Image(systemName: "pencil") }
-                    .buttonStyle(QuietButtonStyle())
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                Button { newTitle = meeting.title; renaming = true } label: { LineIconView(icon: .pencil) }
+                    .buttonStyle(IconButtonStyle())
                     .help("Rename this meeting").accessibilityLabel("Rename this meeting")
             }
             Text(MeetingHeaderText.pageLine(meeting, templateName: templateName, timeZone: .current))
@@ -351,9 +417,9 @@ struct MeetingDetailView: View {
                         .padding(.top, Ros.space(.s5))
                 }
                 if has {
-                    MeetingPeoplePanel(model: model, meeting: meeting, play: { player.play(from: $0) },
+                    MeetingPeoplePanel(model: model, meeting: meeting, player: player,
                                        openTranscript: { tab = .transcript })
-                        .padding(.top, Ros.space(.s5))
+                        .padding(.top, 18)
                 }
             }
         }
@@ -391,6 +457,8 @@ struct MeetingDetailView: View {
         let busy = model.processingIDs.contains(meeting.id)
         Menu {
             Button("Copy Markdown") { copyMarkdown() }.disabled(summary == nil)
+            Button("Copy action items as checklist") { copyChecklist(summary) }
+                .disabled(summary.map { ActionItems.items(in: $0).isEmpty } ?? true)
             Button("Draft follow-up…") { followUp = true }.disabled(summary == nil)
             Button("Show in Finder") { showInFinder(model, meeting.id) }
             Divider()
@@ -399,8 +467,10 @@ struct MeetingDetailView: View {
             Divider()
             Button("Move to Trash", role: .destructive) { model.moveToTrash(meeting.id) }.disabled(busy)
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            LineIconView(icon: .dots)
         }
+        .menuIndicator(.hidden)
+        .accessibilityLabel("More actions")
         .help("More for this meeting")
     }
 
@@ -421,9 +491,11 @@ struct MeetingDetailView: View {
         let current = summary?.templateID ?? meeting.templateID
         if has, !busy {
             Menu {
-                ForEach(model.catalog.all, id: \.id) { t in
-                    Button { Task { await model.summarizeAgain(meeting.id, templateID: t.id) } } label: {
-                        if t.id == current { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                Section("With template") {
+                    ForEach(model.catalog.all, id: \.id) { t in
+                        Button { Task { await model.summarizeAgain(meeting.id, templateID: t.id) } } label: {
+                            if t.id == current { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                        }
                     }
                 }
                 if let m = meeting.summaryModel, !m.isEmpty {
@@ -431,10 +503,14 @@ struct MeetingDetailView: View {
                     Button("Summarised with \(m)") {}.disabled(true)
                 }
             } label: {
-                Label { Text("Summarise again") } icon: { GlyphIcon(glyph: .summarizeAgain) }
+                // The design's "↻ Summarise again ⌄", 13 pt in the accent.
+                HStack(spacing: 4) {
+                    Text("↻ Summarise again")
+                    LineIconView(icon: .chev, size: 12)
+                }
             }
-            .menuStyle(.button).menuIndicator(.visible).fixedSize()
-            .buttonStyle(QuietButtonStyle(ink: .accent, size: .m))
+            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+            .buttonStyle(QuietButtonStyle(ink: .accent, size: .s))
             .help("Write the summary again, with this or another template")
         }
     }
@@ -491,6 +567,13 @@ struct MeetingDetailView: View {
         player.play(from: t)
     }
 
+    private func copyChecklist(_ summary: Summary?) {
+        guard let s = summary else { return }
+        let done = model.localState.doneActions[meeting.id] ?? []
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(ActionItems.checklist(ActionItems.items(in: s), done: done), forType: .string)
+    }
+
     private func copyMarkdown() {
         guard let s = model.summaryWithPersonaNames(meeting.id) else { return }
         NSPasteboard.general.clearContents()
@@ -528,7 +611,7 @@ struct SummaryPageView: View {
         if let s = summary {
             let done = model.localState.doneActions[meeting.id] ?? []
             let items = ActionItems.items(in: s)
-            VStack(alignment: .leading, spacing: Ros.space(.s6)) {
+            VStack(alignment: .leading, spacing: 26) {
                 let page = SummaryPage.sections(s, done: done)
                 ForEach(Array(page.enumerated()), id: \.offset) { i, sec in
                     switch sec.kind {
@@ -552,7 +635,7 @@ struct SummaryPageView: View {
                         // paragraph, unlabelled; the label stays for VoiceOver.
                         VStack(alignment: .leading, spacing: Ros.space(.s2)) {
                             ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
-                                reading(l.text, .l)
+                                reading(l.text, .m)
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -576,23 +659,28 @@ struct SummaryPageView: View {
                         }
                     case .section:
                         block(sec.label) {
-                            ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
-                                MarginRow(time: l.time, jumpTo: jumpTo) { reading(l.text, .m) }
+                            // The design lists a section's lines as bullets, 3 points apart.
+                            VStack(alignment: .leading, spacing: 3) {
+                                ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
+                                    MarginRow(time: l.time, jumpTo: jumpTo) {
+                                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                            Text("•").rosText(.m).frame(width: 18, alignment: .leading)
+                                                .accessibilityHidden(true)
+                                            Text(l.text).rosText(.m).lineSpacing(14 * 0.25)
+                                                .textSelection(.enabled)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .frame(minHeight: 20, alignment: .leading)
+                                    }
+                                }
                             }
                         }
                     case .actions:
                         block(sec.label) {
-                            ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
-                                if let item = items.first(where: { $0.key == l.actionKey }) {
-                                    MarginRow(time: l.time, jumpTo: jumpTo) { actionLine(item, l) }
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(sec.lines.enumerated()), id: \.offset) { _, l in
+                                    if let item = items.first(where: { $0.key == l.actionKey }) { actionRow(item, l) }
                                 }
-                            }
-                            if !items.isEmpty {
-                                Button {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(ActionItems.checklist(items, done: done), forType: .string)
-                                } label: { Label("Copy as checklist", systemImage: "doc.on.doc") }
-                                    .buttonStyle(QuietButtonStyle(ink: .accent))
                             }
                         }
                     }
@@ -644,33 +732,44 @@ struct SummaryPageView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func actionLine(_ item: ActionItem, _ l: PageLine) -> some View {
+    /// An action item as the design lays it out: the time in a 44-point
+    /// column hanging 56 points into the margin, the box in a 20-point
+    /// column, then the text with its owner pill after it.
+    private func actionRow(_ item: ActionItem, _ l: PageLine) -> some View {
         let isDone = model.isDone(item, meetingID: meeting.id)
-        return HStack(alignment: .firstTextBaseline, spacing: Ros.space(.s2)) {
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            MarginTime(time: l.time, action: jumpTo).frame(width: 44, alignment: .trailing)
             Toggle(isOn: Binding(get: { isDone }, set: { _ in model.toggleDone(item, meetingID: meeting.id) })) {
                 EmptyView()
             }
-            .toggleStyle(.checkbox).labelsHidden()
+            .toggleStyle(BoxToggleStyle())
+            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            .frame(width: 20, alignment: .leading)
             .accessibilityLabel(item.text)
-            VStack(alignment: .leading, spacing: Ros.space(.s1)) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(l.text).rosText(.m, isDone ? .muted : .text).strikethrough(isDone)
                     .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let o = l.owner { ownerChip(o) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(minHeight: 20)
+        .padding(.vertical, 5)
+        .padding(.leading, -56)
     }
 
-    /// The owner as a chip: solid if they were ticked as present, dashed
+    /// The owner as a pill: solid if they were ticked as present, dashed
     /// and marked "?" if the summary named them on its own.
     private func ownerChip(_ owner: String) -> some View {
         let present = Roster.people(of: meeting, in: model.personas.book).map(\.name)
         let sure = ActionItemOwner.isConfirmed(owner, present: present)
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.small)
-        return Text(sure ? owner : "\(owner)?").rosText(.s, sure ? .text : .muted)
-            .padding(.horizontal, Ros.space(.s2)).padding(.vertical, 1)
-            .background(sure ? Color.ros(.raised) : .clear, in: shape)
-            .overlay(shape.stroke(Color.ros(.line),
-                                  style: StrokeStyle(lineWidth: Theme.Stroke.hairline, dash: sure ? [] : [3, 2])))
+        return Text(sure ? owner : "\(owner)?").font(Ros.font(.xs)).foregroundStyle(Color.ros(sure ? .text : .muted))
+            .padding(.horizontal, Ros.space(.s2)).frame(minHeight: 18)
+            .background(Color.ros(.raised), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.ros(.edge),
+                                            style: StrokeStyle(lineWidth: 1, dash: sure ? [] : [3, 2])))
+            .fixedSize()
             .help(sure ? "Owner: \(owner)" : "The summary named \(owner), who is not ticked in Who was here?")
             .accessibilityLabel(sure ? "Owner \(owner)" : "Owner \(owner), not confirmed")
     }
@@ -683,64 +782,111 @@ struct SummaryPageView: View {
     }
 
     private func block<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: Ros.space(.s4)) {
+        VStack(alignment: .leading, spacing: Ros.space(.s2)) {
             SectionLabel(text: label)
             content()
         }
     }
 }
 
-/// The player above the transcript: play, position, track and speed.
+/// The player above the transcript, as the design draws it: a small play
+/// mark, the position, a thin track, the length and the speed, in muted
+/// monospaced text over a hairline.
 struct PlayerBar: View {
     let meeting: Meeting
     let player: AudioPlayback
     @ViewState private var scrubbing: Double?
 
     var body: some View {
-        HStack(spacing: Ros.space(.s3)) {
+        HStack(spacing: 12) {
             if player.hasAudio {
                 Button { player.isPlaying ? player.pause() : player.play() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .foregroundStyle(Color.ros(.onPrimary))
-                        .frame(width: Ros.space(.s6), height: Ros.space(.s6))
-                        .background(Color.ros(.primary), in: Circle())
+                    Group {
+                        if player.isPlaying {
+                            HStack(spacing: 3) {
+                                RoundedRectangle(cornerRadius: 1).frame(width: 3, height: 10)
+                                RoundedRectangle(cornerRadius: 1).frame(width: 3, height: 10)
+                            }
+                        } else {
+                            LineIconView(icon: .play, size: 11)
+                        }
+                    }
+                    .foregroundStyle(Color.ros(.text))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(player.isPlaying ? "Pause" : "Play")
-                Text(TranscriptPresentation.playerLabel(position: scrubbing ?? player.position, duration: player.duration))
-                    .font(Ros.font(.s).monospacedDigit()).foregroundStyle(Color.ros(.muted))
-                    .fixedSize()
-                Slider(value: Binding(get: { scrubbing ?? player.position },
-                                      set: { scrubbing = $0 }),
-                       in: 0...max(player.duration, 1)) { editing in
-                    if !editing, let t = scrubbing {
-                        if player.isPlaying { player.play(from: t) } else { player.seek(t) }
-                        scrubbing = nil
-                    }
-                }
-                .controlSize(.small)
-                .tint(Color.ros(.accent))
-                .accessibilityLabel("Position")
-                if meeting.mode == .call {
-                    Picker("", selection: Binding(get: { player.track }, set: { player.track = $0 })) {
-                        ForEach(PlaybackTrack.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .padding(.leading, Ros.space(.s3))
-                    .help("Which side of the call to hear")
-                }
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                Text(TimeDisplay.elapsed(scrubbing ?? player.position)).fixedSize()
+                PlayerTrack(position: scrubbing ?? player.position, duration: player.duration,
+                            onDrag: { scrubbing = $0 },
+                            onEnd: { t in
+                                if player.isPlaying { player.play(from: t) } else { player.seek(t) }
+                                scrubbing = nil
+                            })
+                Text(TimeDisplay.elapsed(player.duration) + " ·").fixedSize()
                 Button(TranscriptPresentation.speedLabel(player.speed)) {
                     player.speed = TranscriptPresentation.nextSpeed(after: player.speed)
                 }
                 .buttonStyle(SpeedButtonStyle())
                 .help("Playback speed")
+                if meeting.mode == .call {
+                    Menu {
+                        Picker("Hear", selection: Binding(get: { player.track }, set: { player.track = $0 })) {
+                            ForEach(PlaybackTrack.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Text(player.track.label)
+                    }
+                    .menuStyle(.button).menuIndicator(.visible).buttonStyle(SpeedButtonStyle()).fixedSize()
+                    .help("Which side of the call to hear")
+                }
             } else if let e = player.loadError {
-                Text(e).rosText(.s, .muted)
+                Text(e)
                 Spacer()
             }
         }
-        .padding(.horizontal, Ros.space(.s5)).padding(.vertical, Ros.space(.s2))
+        .font(Ros.mono(points: 12))
+        .foregroundStyle(Color.ros(.muted))
+        .padding(.horizontal, 20).padding(.vertical, 8)
         .background(Color.ros(.page))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.ros(.line)).frame(height: Theme.Stroke.hairline) }
+    }
+}
+
+/// The player's thin track: the line colour, filled in the accent up to the
+/// position. Drag or click to move.
+struct PlayerTrack: View {
+    let position: Double
+    let duration: Double
+    let onDrag: (Double) -> Void
+    let onEnd: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { g in
+            let total = max(duration, 1)
+            let f = min(max(position / total, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.ros(.line))
+                Capsule().fill(Color.ros(.accent)).frame(width: g.size.width * f)
+            }
+            .frame(height: 4)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in onDrag(min(max(v.location.x / g.size.width, 0), 1) * total) }
+                .onEnded { v in onEnd(min(max(v.location.x / g.size.width, 0), 1) * total) })
+        }
+        .frame(height: 16)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue(TimeDisplay.elapsed(position))
+        .accessibilityAdjustableAction { d in
+            let step = 10.0
+            onEnd(min(max(position + (d == .increment ? step : -step), 0), duration))
+        }
     }
 }
 
@@ -749,12 +895,8 @@ struct PlayerBar: View {
 struct SpeedButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Ros.font(.s, semibold: true).monospacedDigit())
-            .foregroundStyle(Color.ros(.text))
-            .frame(minWidth: Ros.space(.s6))
-            .padding(.horizontal, Ros.space(.s2)).padding(.vertical, Ros.space(.s1))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small)
-                .stroke(Color.ros(.line), lineWidth: Theme.Stroke.hairline))
+            .font(Ros.mono(points: 12))
+            .foregroundStyle(Color.ros(.muted))
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -1161,32 +1303,29 @@ struct FollowUpSheet: View {
     }
 }
 
-/// The sidebar's filter, as in the design: a band-coloured track with the
-/// chosen segment raised. Each segment sizes to its word, so "Open actions"
-/// is never squeezed the way the system segmented control squeezes it.
+/// The sidebar's filter, as in the design: a row of 11.5-point pills, the
+/// chosen one raised with a line border. Each pill sizes to its word.
 struct FilterBar: View {
     @Binding var selection: LibraryFilter
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(LibraryFilter.allCases, id: \.self) { f in
+                let on = f == selection
                 Button { selection = f } label: {
                     Text(f.label)
-                        .font(Ros.font(.s, semibold: f == selection))
-                        .foregroundStyle(Color.ros(f == selection ? .text : .muted))
+                        .font(Ros.font(points: 11.5))
+                        .foregroundStyle(Color.ros(on ? .text : .muted))
                         .lineLimit(1).fixedSize()
-                        .padding(.horizontal, Ros.space(.s2)).padding(.vertical, Ros.space(.s1))
-                        .frame(maxWidth: .infinity)
-                        .background(f == selection ? Color.ros(.raised) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: Theme.Radius.small))
-                        .contentShape(Rectangle())
+                        .padding(.horizontal, 8).padding(.vertical, 1)
+                        .background(on ? Color.ros(.raised) : Color.clear, in: Capsule())
+                        .overlay(Capsule().strokeBorder(on ? Color.ros(.line) : .clear, lineWidth: 1))
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(f == selection ? .isSelected : [])
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(Ros.space(.s1) / 2)
-        .background(Color.ros(.band), in: RoundedRectangle(cornerRadius: Theme.Radius.small))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Show")
     }
@@ -1227,7 +1366,7 @@ struct EmptyLibraryDetail: View {
             VStack(spacing: Ros.space(.s2)) {
                 ForEach(buttons, id: \.mode) { b in
                     let label = HStack(spacing: Ros.space(.s2)) {
-                        GlyphIcon(glyph: b.mode == .call ? .recordCall : .recordInPerson, size: Theme.Icon.button)
+                        Image(systemName: b.mode == .call ? "phone" : "mic").font(.system(size: Theme.Icon.button)).frame(width: Theme.Icon.button + 4)
                         Text(b.title)
                         Spacer()
                         if let k = b.shortcut { Text(k).font(Ros.font(.s)) }

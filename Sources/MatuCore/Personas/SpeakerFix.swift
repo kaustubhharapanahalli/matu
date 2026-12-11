@@ -172,6 +172,48 @@ public struct PersonVoiceCard: Hashable, Sendable {
                                lastHeard: newestFirst.first { sampled.contains($0.id) },
                                attended: newestFirst.filter { $0.present?.contains(persona.id) ?? false })
     }
+
+    /// The line under a name in People's list.
+    ///
+    /// Why: the design lets the list say who Matu can recognise without
+    /// opening each person: "Advisor · voice learnt", or "Not learnt yet"
+    /// when there is nothing else to say.
+    /// - Parameter persona: The person.
+    /// - Returns: The role (or "You" for Me), then "voice learnt" if there
+    ///   are samples; "Not learnt yet" when neither applies.
+    public static func listSubtitle(_ persona: Persona) -> String {
+        let parts = [persona.role ?? (persona.isMe ? "You" : nil),
+                     persona.voiceSamples.isEmpty ? nil : "voice learnt"].compactMap { $0 }
+        return parts.isEmpty ? "Not learnt yet" : parts.joined(separator: " · ")
+    }
+
+    /// The "Voices learnt" line in Settings.
+    ///
+    /// Why: the design shows, without opening People, whose voices Matu
+    /// knows: "Priya Raman: 4 samples · Sam Lee: not learnt yet".
+    /// - Parameter personas: The book's people, in book order.
+    /// - Returns: Each person with samples, then the one person without, by
+    ///   name; or "N people not learnt yet" when several have none.
+    public static func learntSummary(_ personas: [Persona]) -> String {
+        guard !personas.isEmpty else { return "Nobody in People yet" }
+        var parts = personas.filter { !$0.voiceSamples.isEmpty }.map {
+            "\($0.name): \($0.voiceSamples.count) \($0.voiceSamples.count == 1 ? "sample" : "samples")"
+        }
+        let none = personas.filter { $0.voiceSamples.isEmpty }
+        if none.count == 1 { parts.append("\(none[0].name): not learnt yet") }
+        if none.count > 1 { parts.append("\(none.count) people not learnt yet") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// "Last heard Tue 9 Dec, in Weekly research sync", or `nil` when no
+    /// meeting with a sample is in the library.
+    /// - Parameter timeZone: The zone the date is shown in.
+    public func lastHeardLine(timeZone: TimeZone) -> String? {
+        guard let m = lastHeard else { return nil }
+        let c = TimeDisplay.calendar(timeZone).dateComponents([.weekday, .day, .month], from: m.createdAt)
+        let day = "\(TimeDisplay.weekdayNames[(c.weekday ?? 1) - 1]) \(c.day ?? 0) \(TimeDisplay.monthNames[(c.month ?? 1) - 1])"
+        return "Last heard \(day), in \(m.title)"
+    }
 }
 
 /// The stretch of a meeting's audio that People plays to let you hear how a

@@ -28,8 +28,26 @@ public struct VoiceSummary: Hashable, Sendable {
     public let sample: String
     /// The start of the sample line, in seconds.
     public let sampleStart: Double
+    /// The end of the sample line, in seconds.
+    public let sampleEnd: Double
     /// Who the lines are tagged as now.
     public let tag: VoiceTag
+
+    /// The stretch to play when the voice's play button is pressed: the
+    /// sample line on the voice's own track, at most ``VoiceClip/maxLength``.
+    ///
+    /// Why: playing from the sample line to the end of the meeting runs on
+    /// into other people's lines, with no way to stop it from the row.
+    /// - Parameter meetingID: The meeting whose audio is played.
+    public func clip(meetingID: String) -> VoiceClip {
+        let track: PlaybackTrack = switch voice.track {
+        case .me: .me
+        case .others: .others
+        case .room: .both
+        }
+        let end = min(max(sampleEnd, sampleStart), sampleStart + VoiceClip.maxLength)
+        return VoiceClip(meetingID: meetingID, start: sampleStart, end: end, track: track)
+    }
 }
 
 extension LineVoices {
@@ -61,6 +79,7 @@ extension LineVoices {
             return VoiceSummary(voice: key, label: label, lines: lines,
                                 seconds: lines.reduce(0) { $0 + max(0, transcript[$1].end - transcript[$1].start) },
                                 sample: Self.trimmed(transcript[best]), sampleStart: transcript[best].start,
+                                sampleEnd: transcript[best].end,
                                 tag: tag)
         }
     }

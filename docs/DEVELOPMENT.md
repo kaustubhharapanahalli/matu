@@ -184,6 +184,24 @@ Markdown with Prettier, and fix trailing whitespace and missing final
 newlines. The commit-message hook refuses a message that names an AI coding
 tool.
 
+### Measuring voice matching on real voices
+
+The voice matcher's threshold (0.70), its margin (0.05), and the rule that
+leaves odd samples out of a voice were chosen, not measured. The only voices
+to measure them on are a user's own, so the check runs where they are:
+
+```bash
+swift run matu-voice-check [meetings-folder] [--names]
+```
+
+It reads `personas.json`, changes nothing, and takes each voice sample out
+in turn to see whether the matcher still names the person it was tagged as.
+It prints how many were right, wrong and unsure, both with every sample
+counted and with odd samples left out. It also lists the samples that sound
+more like someone else, and the most alike pairs of voices. Without
+`--names` people are numbered, so the output can be shared without names.
+Run it before and after changing a matching rule.
+
 ## 7. Definition of done (per block)
 
 - [ ] The issue's behaviours and guards match what was built.

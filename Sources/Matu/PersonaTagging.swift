@@ -94,6 +94,21 @@ extension AppModel {
         } catch { show(error); return false }
     }
 
+    /// "Not this person": untags the voice a sample came from in its
+    /// meeting and saves, so the sample goes and does not come back.
+    func notThisPerson(_ personaID: String, sample: VoiceSample) {
+        guard personas.loadError == nil else { show(PersonaBookUnreadable(reason: personas.loadError!)); return }
+        do {
+            try personaDirectory.notThisPerson(personaID, sample: sample, enrolVoices: settings.recogniseVoices)
+        } catch { show(error) }
+        loadPersonas()
+    }
+
+    /// Removes every voice sample of one person; their tags in meetings stay.
+    func forgetVoice(of personaID: String) {
+        _ = changeBook { $0 = VoiceSampleReview.forgetting(personaID, in: $0) }
+    }
+
     /// The meeting's voices.json, or `nil` when it has none or it cannot be read.
     func meetingVoices(_ meetingID: String) -> MeetingVoices? {
         (try? store.loadVoices(id: meetingID)) ?? nil

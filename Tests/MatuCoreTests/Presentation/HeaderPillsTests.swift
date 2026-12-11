@@ -89,6 +89,18 @@ struct CalendarCalloutTests {
         #expect(CalendarCallout.make(.failed("  ")).body == "Titles and attendees are not filled in.")
     }
 
+    @Test("The menu bar's one-line notice uses a short link title for each action")
+    func lineTitles() {
+        #expect(CalendarCallout.make(.notAsked).lineActionTitle == "Allow…")
+        #expect(CalendarCallout.make(.denied).lineActionTitle == "Settings…")
+    }
+
+    @Test("Guard: a read error gets no link in the one-line notice")
+    func lineTitleGuard() {
+        #expect(CalendarCallout.make(.failed("busy")).lineActionTitle == nil)
+        #expect(CalendarCallout.make(.failed("")).lineActionTitle == nil)
+    }
+
     @Test("Determinism: the same state gives the same callout")
     func determinism() {
         for s in [CalendarIssue.notAsked, .denied, .failed("x")] {

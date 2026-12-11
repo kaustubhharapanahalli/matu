@@ -245,6 +245,49 @@ struct PersonVoiceCardTests {
         #expect(PersonVoiceCard.of(gone, meetings: [Self.meeting("a", day: 1, present: nil)]).lastHeard == nil)
     }
 
+    @Test("Settings' Voices learnt line: who has samples, then who has none, in book order")
+    func learntSummary() {
+        func p(_ id: String, _ name: String, _ n: Int) -> Persona {
+            Persona(id: id, name: name, createdAt: PersonaFixtures.t0,
+                    voiceSamples: (0..<n).map { _ in Self.sample("m-\(id)") })
+        }
+        let priya = p("priya", "Priya Raman", 4), sam = p("sam", "Sam Lee", 0)
+        #expect(PersonVoiceCard.learntSummary([priya, sam]) == "Priya Raman: 4 samples · Sam Lee: not learnt yet")
+        #expect(PersonVoiceCard.learntSummary([sam, p("a", "Ana", 1), p("b", "Bo", 0)])
+                == "Ana: 1 sample · 2 people not learnt yet")
+        #expect(PersonVoiceCard.learntSummary([priya]) == "Priya Raman: 4 samples")
+        // Guard: an empty book says so rather than showing an empty line.
+        #expect(PersonVoiceCard.learntSummary([]) == "Nobody in People yet")
+        // Deterministic: the same book gives the same line.
+        #expect(PersonVoiceCard.learntSummary([priya, sam]) == PersonVoiceCard.learntSummary([priya, sam]))
+    }
+
+    @Test("The list line under a name: the role, then whether the voice is learnt, as the design words it")
+    func listSubtitle() {
+        let t0 = PersonaFixtures.t0
+        let me = Persona(id: Persona.meID, name: "Me", createdAt: t0)
+        #expect(PersonVoiceCard.listSubtitle(me) == "You")
+        var meLearnt = me
+        meLearnt.voiceSamples = [Self.sample("a")]
+        #expect(PersonVoiceCard.listSubtitle(meLearnt) == "You · voice learnt")
+        let priya = Persona(id: "p-1", name: "Priya", role: "Advisor", createdAt: t0, voiceSamples: [Self.sample("a")])
+        #expect(PersonVoiceCard.listSubtitle(priya) == "Advisor · voice learnt")
+        let samira = Persona(id: "p-3", name: "Samira", role: "Student", createdAt: t0)
+        #expect(PersonVoiceCard.listSubtitle(samira) == "Student")
+        let sam = Persona(id: "p-2", name: "Sam", createdAt: t0)
+        #expect(PersonVoiceCard.listSubtitle(sam) == "Not learnt yet")
+    }
+
+    @Test("Last heard names the weekday, day and month, then the meeting")
+    func lastHeardLine() {
+        let m = P.meeting("a", title: "Weekly research sync", at: P.date(2026, 12, 9, 15))
+        let p = Persona(id: "p-1", name: "Priya", createdAt: PersonaFixtures.t0, voiceSamples: [Self.sample("a")])
+        let card = PersonVoiceCard.of(p, meetings: [m])
+        #expect(card.lastHeardLine(timeZone: P.utc) == "Last heard Wed 9 Dec, in Weekly research sync")
+        let none = PersonVoiceCard.of(Persona(id: "p-2", name: "Sam", createdAt: PersonaFixtures.t0), meetings: [m])
+        #expect(none.lastHeardLine(timeZone: P.utc) == nil)
+    }
+
     @Test("determinism: meetings on the same day are ordered by id")
     func determinism() {
         let p = Persona(id: "p-1", name: "Priya", createdAt: PersonaFixtures.t0)

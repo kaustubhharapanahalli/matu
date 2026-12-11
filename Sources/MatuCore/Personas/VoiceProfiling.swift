@@ -126,7 +126,8 @@ public enum VoiceMatchError: Error, Hashable, Sendable, CustomStringConvertible 
 
 /// Matches voice embeddings to personas by cosine similarity.
 ///
-/// A persona's voice is the mean of its unit-normalised samples. A turn is
+/// A persona's voice is the mean of its unit-normalised samples, leaving out
+/// any sample that sounds unlike the rest (``trimming``). A turn is
 /// matched to the closest persona only when the similarity reaches
 /// ``threshold`` *and* beats the second-closest persona by at least
 /// ``margin``; two personas equally close never produce a match.
@@ -136,6 +137,12 @@ public struct VoiceMatcher: Hashable, Sendable {
     /// Lowest lead over the runner-up accepted. Must be above 0, so a tie
     /// never matches.
     public var margin: Float
+    /// Leave a sample that sounds unlike the person's others out of their
+    /// voice (the rule of ``VoiceSampleReview``). Why: one
+    /// wrongly tagged sample of someone else pulled the person's voice
+    /// towards that someone, so their voice was then suggested as this
+    /// person. `false` only to measure the difference.
+    public var trimming = true
 
     /// - Throws: ``VoiceMatchError/invalidThreshold(threshold:margin:)``
     ///   when `threshold` is outside −1…1 or `margin` is outside (0, 2].
@@ -160,7 +167,8 @@ public struct VoiceMatcher: Hashable, Sendable {
         // Sorted by id so the result never depends on the order given.
         var scored: [(id: String, similarity: Float)] = []
         for persona in personas.sorted(by: { $0.id < $1.id }) {
-            guard let voice = Self.voice(of: persona, model: embedding.model, dimension: probe.count) else { continue }
+            guard let voice = Self.voice(of: persona, model: embedding.model, dimension: probe.count,
+                                         trimming: trimming) else { continue }
             scored.append((persona.id, Self.dot(probe, voice)))
         }
         scored.sort { $0.similarity != $1.similarity ? $0.similarity > $1.similarity : $0.id < $1.id }
@@ -178,11 +186,12 @@ public struct VoiceMatcher: Hashable, Sendable {
     }
 
     /// The mean of a persona's unit-normalised samples from `model`, itself
-    /// normalised; `nil` when it has none of that model and length.
-    static func voice(of persona: Persona, model: String, dimension: Int) -> [Float]? {
-        let samples = persona.voiceSamples.map(\.embedding)
-            .filter { $0.model == model && $0.vector.count == dimension }
-            .compactMap { unit($0.vector) }
+    /// normalised; `nil` when it has none of that model and length. With
+    /// `trimming`, samples that sound unlike the rest are left out.
+    static func voice(of persona: Persona, model: String, dimension: Int, trimming: Bool = true) -> [Float]? {
+        let all = persona.voiceSamples.map(\.embedding).filter { $0.model == model && $0.vector.count == dimension }
+        let odd = trimming ? VoiceSampleReview.oddMask(VoiceSampleReview.fits(all)) : all.map { _ in false }
+        let samples = all.indices.filter { !odd[$0] }.compactMap { unit(all[$0].vector) }
         guard !samples.isEmpty else { return nil }
         var sum = [Float](repeating: 0, count: dimension)
         for v in samples { for i in v.indices { sum[i] += v[i] } }

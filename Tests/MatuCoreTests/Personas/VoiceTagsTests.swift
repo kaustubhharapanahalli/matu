@@ -32,6 +32,33 @@ struct VoiceTagsTests {
         #expect(s.allSatisfy { $0.tag == .none })
     }
 
+    @Test("A voice's play button plays its sample line on its own track, then stops")
+    func sampleClip() {
+        let c = summaries()[0].clip(meetingID: "m-1")
+        #expect(c == VoiceClip(meetingID: "m-1", start: 5, end: 12, track: .others))
+    }
+
+    @Test("Guard: a long sample line is cut to the clip limit, not played on")
+    func sampleClipIsCapped() {
+        let s = summaries()[0]
+        let long = VoiceSummary(voice: s.voice, label: s.label, lines: s.lines, seconds: s.seconds,
+                                sample: s.sample, sampleStart: 100, sampleEnd: 160, tag: s.tag)
+        #expect(long.clip(meetingID: "m").end == 100 + VoiceClip.maxLength)
+    }
+
+    @Test("Guard: a zero-length sample line still gives a clip that ends where it starts")
+    func zeroLengthSample() {
+        let s = summaries()[0]
+        let empty = VoiceSummary(voice: s.voice, label: s.label, lines: s.lines, seconds: s.seconds,
+                                 sample: s.sample, sampleStart: 21, sampleEnd: 21, tag: s.tag)
+        #expect(empty.clip(meetingID: "m").end == 21)
+    }
+
+    @Test("The same meeting gives the same clip every time")
+    func clipIsDeterministic() {
+        #expect(summaries().map { $0.clip(meetingID: "m") } == summaries().map { $0.clip(meetingID: "m") })
+    }
+
     @Test func aSampleTieGoesToTheEarliestLine() {
         #expect(summaries()[1].sample == "line 1")
     }

@@ -21,9 +21,12 @@ let package = Package(
         .target(name: "MatuCore"),
         // Adapters to Apple frameworks: audio capture, speech, calendar.
         // Implements the ports declared in MatuCore/Contracts.swift.
+        // Catches the Objective-C exceptions some audio calls raise, which
+        // Swift cannot: an uncaught one crashed the app on a device change.
+        .target(name: "MatuObjC"),
         .target(
             name: "MatuPlatform",
-            dependencies: ["MatuCore", .product(name: "FluidAudio", package: "FluidAudio")]
+            dependencies: ["MatuCore", "MatuObjC", .product(name: "FluidAudio", package: "FluidAudio")]
         ),
         // The menu-bar app: audio capture, on-device transcription, SwiftUI.
         .executableTarget(
@@ -32,6 +35,9 @@ let package = Package(
         ),
         // Read-only MCP server over stdio, for AI tools (Claude, Codex…).
         .executableTarget(name: "matu-mcp", dependencies: ["MatuCore"]),
+        // Measures how well the persona book tells people apart. Not shipped
+        // in the app: `swift run matu-voice-check`.
+        .executableTarget(name: "matu-voice-check", dependencies: ["MatuCore"]),
         .testTarget(
             name: "MatuCoreTests", dependencies: ["MatuCore"],
             // Fixtures are read by #filePath, not bundled as resources.

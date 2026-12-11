@@ -160,6 +160,11 @@ public struct PersonaDirectory: Sendable {
                                                        voices: voices, book: book)
             problems += enrolled.problems
             if enrolled.book != book { try personaStore.save(enrolled.book) }
+        } else if !enrolVoices {
+            // Removing a sample whose tag is gone needs no voice model.
+            let pruned = VoiceEnrolment.pruneMeeting(meetingID, transcript: transcript, assignments: assignments,
+                                                     voices: voices, book: book)
+            if pruned != book { try personaStore.save(pruned) }
         }
         return problems
     }

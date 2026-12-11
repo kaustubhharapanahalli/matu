@@ -5,6 +5,82 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- People ▸ Me: **Record my voice…** records you reading a short passage
+  (about 20 seconds) and keeps it as a voice sample of Me, so in-person
+  recordings can name your lines. The card then shows the sample count,
+  **Play a sample**, **Record again…** and **Forget my voice**, which removes
+  only Me's samples. Matu keeps samples from your five newest recordings and the audio of
+  only the newest, all on this Mac.
+- Me is suggested only for voices in a room recording, never for the other
+  side of a call.
+- People lists each voice sample under the voice card: the meeting, the
+  day, a play button for the line it was learnt from, and **Not** _name_,
+  which untags that voice in that meeting so the sample does not come back.
+  With three or more samples, any that sounds much less like the rest is
+  marked **Doesn't sound like the others** and listed first.
+- **Forget voice…** removes every voice sample of any person, not only Me.
+- `swift run matu-voice-check` measures how well the persona book tells
+  people apart: each sample is taken out in turn and matched again. It reads
+  `personas.json`, changes nothing, and numbers people unless given
+  `--names`.
+
+### Changed
+
+- A sample marked **Doesn't sound like the others** no longer counts towards
+  the person's voice, so one wrong tag cannot make Matu suggest someone else
+  as that person.
+- Once **Who was here?** is answered, "Sounds like …" suggests only the
+  people ticked.
+- A new voice sample leaves out turns under a second when longer ones are
+  there, and turns that sound unlike the rest of that voice.
+- The menu bar window now matches the redesign. Both record buttons are
+  filled, with a phone and a microphone icon, and Record in person reads
+  "Uses this Mac's microphone". Call audio
+  and Template are full-width rows, and the closed Call audio menu shows only
+  the app's name.
+- The calendar notice in the menu bar is one line below Recent, with a short
+  link such as "Allow…" and a button that hides it until Matu is opened again.
+- The menu bar footer shows a label under each icon, Quit included.
+- The record shortcut is written ⇧⌘R, the order macOS uses.
+- Icons across the menu bar, meeting page, People and Settings are the
+  design's own line icons, in place of the system symbols.
+- The meeting page matches the design: the overview at body size, tighter
+  bullets and action rows, a meeting subtitle without the word "Call", the
+  sidebar toggle as a line icon, and the filters in the order All, Open
+  actions, Calls, In person. "Copy as checklist" moved to the ⋯ menu.
+- People shows each person as facts rather than fields: the name as a
+  heading with a pencil to edit, Role and Notes as a list, a voice card
+  ("Voice: 4 samples", "Last heard Tue 9 Dec, in Weekly research sync" and a
+  round play button) and the meetings they were at, with the day. The list
+  says under each name whether the voice is learnt. Merge and Delete are in
+  the ⋯ menu.
+- Settings draws each group as a card with the design's switches and small
+  buttons, and each pane has its name as a heading. People & Voices has a
+  short line under every setting, **Download and turn on** for the voice
+  models, and a **Voices learnt** line that says whose voices Matu knows.
+- The player above the transcript is one quiet line: play, the position, a
+  thin track, the length and the speed. The call track is a small menu
+  instead of a segmented control.
+
+### Fixed
+
+- Matu no longer crashes when the microphone switches to AirPods during a
+  recording. The headset briefly runs at a different sample rate from the
+  one the audio engine still reports, and Matu now waits and retries instead
+  of opening the microphone in the wrong format. If the format changes even
+  so, the error that Apple's audio framework raises is caught rather than
+  ending the app.
+- Changing or removing a tag with **Recognise voices** off left the old
+  person's voice sample from that meeting in place, so they kept a sample of
+  someone else's voice. Saving tags now removes samples no tag supports,
+  whatever the setting.
+- A voice's play button in the People panel played on through the rest of
+  the meeting, with no way to stop it from the row. It now plays that voice's
+  longest line, up to 8 seconds, on the voice's own track, and shows a stop
+  button while it plays.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

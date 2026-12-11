@@ -91,6 +91,18 @@ public struct CalendarCallout: Hashable, Sendable {
         }
     }
 
+    /// The link title in the menu bar's one-line notice, or `nil` for no link.
+    ///
+    /// Why: the menu bar shows the calendar as one line below the record
+    /// buttons, which has room for a short link but not a full button.
+    public var lineActionTitle: String? {
+        switch action {
+        case .allowAccess: return "Allow…"
+        case .openSystemSettings: return "Settings…"
+        case nil: return nil
+        }
+    }
+
     static let notFilled = "Titles and attendees are not filled in."
 
     /// - Parameter issue: Why the calendar is not connected.

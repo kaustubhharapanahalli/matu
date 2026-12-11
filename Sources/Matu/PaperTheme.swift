@@ -64,6 +64,20 @@ enum Ros {
         return .system(size: size.points, weight: semibold ? .semibold : .regular)
     }
 
+    /// Inter at a size between the scale's steps, for the few places the
+    /// design sets one (12.5 pt picker rows, 11 pt footer labels).
+    static func font(points: Double, semibold: Bool = false) -> Font {
+        let name = semibold ? fonts.semibold : fonts.regular
+        if let name { return .custom(name, fixedSize: points) }
+        return .system(size: points, weight: semibold ? .semibold : .regular)
+    }
+
+    /// IBM Plex Mono at a size between the scale's steps (11.5 pt shortcuts).
+    static func mono(points: Double) -> Font {
+        if let name = fonts.mono { return .custom(name, fixedSize: points) }
+        return .system(size: points, design: .monospaced)
+    }
+
     /// IBM Plex Mono, for code only.
     static func mono(_ size: Theme.TypeSize) -> Font {
         if let name = fonts.mono { return .custom(name, fixedSize: size.points) }
@@ -92,14 +106,12 @@ struct SectionLabel: View {
     var role: ColorRole = .muted
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Ros.space(.s1)) {
-            Text(text.uppercased())
-                .font(Ros.font(.xs, semibold: true))
-                .tracking(Theme.tracking * Theme.TypeSize.xs.points)
-                .foregroundStyle(Color.ros(role))
-            Rectangle().fill(Color.ros(.line)).frame(height: Theme.Stroke.hairline)
-        }
-        .accessibilityAddTraits(.isHeader)
+        // The design's section heading: 11.5 pt semibold capitals, no rule.
+        Text(text.uppercased())
+            .font(Ros.font(points: 11.5, semibold: true))
+            .tracking(Theme.tracking * 11.5)
+            .foregroundStyle(Color.ros(role))
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -428,13 +440,147 @@ struct MarginTime: View {
 
     var body: some View {
         if let t = time {
+            // Dim mono figures, as the design draws them; the accent shows on hover.
             Button(SummaryPage.marginLabel(t)) { action(t) }
                 .buttonStyle(.plain)
-                .font(Ros.font(.xs).monospacedDigit())
-                .foregroundStyle(Color.ros(.accent))
+                .font(Ros.mono(points: 12))
+                .foregroundStyle(Color.ros(hover ? .accent : .dim))
+                .underline(hover)
+                .onHover { hover = $0 }
                 .help("Open the transcript here and play")
         } else {
-            Text(" ").font(Ros.font(.xs))
+            Text(" ").font(Ros.mono(points: 12))
         }
+    }
+
+    @ViewState private var hover = false
+}
+
+/// The design's small secondary button (`.btn.s.sm`): 12.5 pt, 24 high,
+/// radius 4, on the secondary colour.
+struct SmallSecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
+
+    private struct Styled: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @ViewState private var hover = false
+        var body: some View {
+            configuration.label
+                .font(Ros.font(points: 12.5, semibold: true))
+                .foregroundStyle(Color.ros(enabled ? .onSecondary : .disabled))
+                .padding(.horizontal, 10).frame(minHeight: 24)
+                .background(Color.ros(enabled ? (hover || configuration.isPressed ? .secondaryHover : .secondary) : .band),
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.small))
+                .onHover { hover = $0 }
+        }
+    }
+}
+
+/// The design's titlebar button (`.tbtn`): borderless, 13 pt, muted, at
+/// least 28 by 28, with the panel colour and a line border on hover.
+struct TitlebarButtonStyle: ButtonStyle {
+    /// Drawn as hovered while its panel is open.
+    var on = false
+
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration, on: on) }
+
+    private struct Styled: View {
+        let configuration: Configuration
+        let on: Bool
+        @Environment(\.isEnabled) private var enabled
+        @ViewState private var hover = false
+        var body: some View {
+            let lit = hover || on || configuration.isPressed
+            configuration.label
+                .font(Ros.font(.s))
+                .foregroundStyle(Color.ros(enabled ? (lit ? .text : .muted) : .disabled))
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .frame(minWidth: 28, minHeight: 28)
+                .background(lit ? Color.ros(.panel) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(lit ? Color.ros(.line) : .clear, lineWidth: 1))
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
+    }
+}
+
+/// The design's segmented control (`.pseg`): a panel track with a line
+/// border, radius 7, and the chosen segment raised, semibold, with an edge
+/// shadow under it.
+struct PillSegments<T: Hashable>: View {
+    @Binding var selection: T
+    let options: [T]
+    let label: (T) -> String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { o in
+                let on = o == selection
+                Button { selection = o } label: {
+                    Text(label(o))
+                        .font(Ros.font(points: 12.5, semibold: on))
+                        .foregroundStyle(Color.ros(on ? .text : .muted))
+                        .padding(.horizontal, 16).padding(.vertical, 2)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 5).fill(Color.ros(.raised))
+                                    .shadow(color: Color.ros(.edge), radius: 0, x: 0, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Color.ros(.panel), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.ros(.line), lineWidth: 1))
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The design's icon button: a 28-point square, muted, with the panel
+/// colour under it on hover.
+struct IconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
+
+    private struct Styled: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @ViewState private var hover = false
+        var body: some View {
+            configuration.label
+                .foregroundStyle(Color.ros(enabled ? (hover ? .text : .muted) : .disabled))
+                .frame(minWidth: 28, minHeight: 28)
+                .background(hover ? Color.ros(.panel) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
+    }
+}
+
+/// The design's checkbox: a 15-point box with a 1.5-point muted edge, filled
+/// in the primary colour with a tick when on.
+struct BoxToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 3)
+        Button { configuration.isOn.toggle() } label: {
+            ZStack {
+                if configuration.isOn {
+                    shape.fill(Color.ros(.primary))
+                    LineIconView(icon: .check, size: 11).foregroundStyle(Color.ros(.onPrimary))
+                } else {
+                    shape.strokeBorder(Color.ros(.muted), lineWidth: 1.5)
+                }
+            }
+            .frame(width: 15, height: 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "Done" : "Open")
     }
 }
