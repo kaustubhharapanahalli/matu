@@ -27,7 +27,7 @@ public struct MCPServer: Sendable {
     /// `serverInfo.name` sent in reply to `initialize`.
     public static let serverName = "matu-mcp"
     /// `serverInfo.version`; matches `VERSION` in `scripts/bundle.sh`.
-    public static let serverVersion = "0.3.0"
+    public static let serverVersion = "0.4.0"
 
     private let context: MCPToolContext
     private let log: @Sendable (String) -> Void
